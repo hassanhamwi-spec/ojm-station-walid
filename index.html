@@ -40,6 +40,7 @@ a.open{display:block;text-align:center;background:var(--pri);color:#fff;border-r
 body.busy::after{content:'لحظة…';position:fixed;top:8px;left:8px;background:var(--card);color:var(--tx);border:1px solid var(--ln);border-radius:9px;padding:4px 12px;z-index:20}
 body.busy button{opacity:.6}
 .sum{margin-top:8px;font-size:14px}.sum.tot{border-top:1px solid var(--ln);padding-top:8px;font-weight:600}
+nav button{font-size:12px!important}th{font-size:12px;color:var(--mu);text-align:start;font-weight:400}.tk td+td{text-align:center}pre{font:inherit;white-space:pre-wrap;background:var(--bg);border:1px solid var(--ln);border-radius:9px;padding:10px;user-select:all}.hist{display:flex;justify-content:space-between;align-items:center;padding:4px 0}
 </style></head><body>
 <header>⛽ OJM ستيشن وليد — جرد وردية</header><main id="main"></main>
 <div id="dock"><div id="errs" class="alert" hidden></div><div id="bar" hidden></div><nav id="nav"></nav></div>
@@ -49,6 +50,13 @@ const API_URL='https://script.google.com/macros/s/AKfycbxY2hsNbC1LUV7b6URFF5-s6f
 const FUELS={b95:'بنزين 95',b98:'بنزين 98',diesel:'مازوت',gas:'غاز'};
 const ENT={darak:{n:'الدرك',f:['b95','b98','diesel'],k:true},army:{n:'الجيش',f:['b95','b98','diesel'],k:false},gs:{n:'الأمن العام',f:['b95','b98','diesel'],k:true},state:{n:'أمن الدولة',f:['b95','b98'],k:true}};
 const CARDS={monty:'مونتي باي',ojm:'OJM'};
+/* the six station tanks; msg is the exact label used in the company message */
+const TANKS=[{id:'t1',name:'بنزين 1',msg:'خزان١',fuel:'b95',cap:35000},{id:'t2',name:'بنزين 2',msg:'خزان٢',fuel:'b95',cap:9500},{id:'t3',name:'بنزين 3',msg:'خزان ٣',fuel:'b95',cap:15700},
+ {id:'m1',name:'مازوت 1',msg:'خزان مازوت(١)',fuel:'diesel',cap:9500},{id:'m2',name:'مازوت 2',msg:'خزان مازوت (٢)',fuel:'diesel',cap:25000},{id:'g',name:'غاز',msg:'خزان غاز',fuel:'gas',cap:5000}];
+const TANK=TANKS.reduce((o,t)=>{o[t.id]=t;return o;},{});
+const METER_TANK={B1:'t3',B5:'t3',B8:'t3',B3:'t2',B4:'t2',B2:'t1',B6:'t1',B7:'t1',D1:'m1',D2:'m2',G1:'g'};
+const tankOf=m=>TANK[m.tank]?m.tank:(METER_TANK[m.id]||'');
+const GAS10_LITERS=17.7;
 const cardKey=c=>c.via==='ojm'?'ojm':'monty'; /* older visa/whish rows are Monty Pay */
 function num(v){if(typeof v==='number')return isFinite(v)?v:0;
  let s=String(v==null?'':v).replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g,d=>'۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/٫/g,'.').replace(/[,،٬\s]/g,'');
@@ -64,7 +72,8 @@ function defaultConfig(){const meters=[];for(let i=1;i<=8;i++)meters.push({id:'B
 const clone=o=>JSON.parse(JSON.stringify(o));
 // discount per 20L tank; general security follows the army, state security has none
 function discOf(p,ent,fuel){if(ent==='gs')ent='army';if(ent==='state')return 0;return num((p.disc[ent]||{})[fuel]);}
-function literPrice(p,fuel){return fuel==='gas'?num(p.gas):num(p.tank[fuel])/20;}
+/* gas is priced per 10 kg (17.7 litres); older shifts carry a per-litre price */
+function literPrice(p,fuel){return fuel==='gas'?(num(p.gas10)?num(p.gas10)/GAS10_LITERS:num(p.gas)):num(p.tank[fuel])/20;}
 function couponValue(p,c){const l=num(c.liters)*num(c.count);return R(l/20*(num(p.tank[c.fuel])-discOf(p,c.ent,c.fuel)));}
 function fullValue(p,c){return R(num(c.liters)*num(c.count)/20*num(p.tank[c.fuel]));}
 function buyExtra(p,c){const l=num(c.liters)*num(c.count);return R(l/20*num(p.extra[c.fuel]));}
@@ -81,7 +90,7 @@ function compute(sh){
     if(!he)return;
     const l=num(x.e)-num(x.s);if(l<0){r.errors.push(tag+': النهاية أصغر من البداية');return;}
     const price=literPrice(a.p,m.fuel);if(l>0&&!price)r.errors.push(tag+': سعر '+FUELS[m.fuel]+' غير محدد');
-    A.meters+=R(l*price);A.liters[m.fuel]=(A.liters[m.fuel]||0)+l;r.liters[m.fuel]=(r.liters[m.fuel]||0)+l;});}
+    A.meters+=R(m.fuel==='gas'&&num(a.p.gas10)?l*num(a.p.gas10)/GAS10_LITERS:l*price);A.liters[m.fuel]=(A.liters[m.fuel]||0)+l;r.liters[m.fuel]=(r.liters[m.fuel]||0)+l;});}
   for(const c of a.coupons||[]){if(!num(c.count)||!num(c.liters))continue;if(!num(a.p.tank[c.fuel]))r.errors.push('بون '+ENT[c.ent].n+': سعر '+FUELS[c.fuel]+' غير محدد');A.coupons+=couponValue(a.p,c);}
   for(const c of a.buys||[]){if(!num(c.count)||!num(c.liters))continue;if(!num(a.p.tank[c.fuel]))r.errors.push('شراء '+ENT[c.ent].n+': سعر '+FUELS[c.fuel]+' غير محدد');A.buys+=buyValue(a.p,c);r.buyExtra+=buyExtra(a.p,c);}
   r.meters+=A.meters;r.coupons+=A.coupons;r.buys+=A.buys;r.accounts.push(A);});
@@ -93,7 +102,7 @@ function compute(sh){
  for(const d of sh.oldDebts||[])r.oldDebt+=money(d,sh.rate);
  for(const d of sh.debts||[])r.debts+=money(d,sh.rate);
  for(const e of sh.expenses||[])r.expenses+=money(e,sh.rate);
- for(const t of sh.tips||[]){const v=tipValue(t.liters,sh.tipRate);r.tips+=v;r.tipBy[t.fuel]+=v;}
+ for(const t of sh.tips||[]){const v=tipValue(t.liters,sh.tipRate),f=t.fuel||(TANK[t.tank]||{}).fuel;r.tips+=v;r.tipBy[f==='b98'?'b95':f]+=v;}
  r.cashLbp=R(num(sh.cashLbp));r.cashUsd=num(sh.cashUsd);r.cashUsdLbp=R(r.cashUsd*num(sh.rate));
  if((r.cashUsd||[...(sh.oil||[]),...(sh.debts||[]),...(sh.expenses||[]),...(sh.oldDebts||[]),...(sh.company||[]),...(sh.cards||[]),w].some(x=>num(x.usd)))&&!num(sh.rate))r.errors.push('سعر صرف الدولار غير محدد');
  const neg=(l,keys)=>(l||[]).some(x=>keys.some(k=>num(x[k])<0));
@@ -103,9 +112,39 @@ function compute(sh){
  r.diff=r.delivered-r.required;
  r.status=r.diff<0?'ناقص':r.diff>0?'زايد':'مطابق';
  return r;}
+/* remaining debt per customer, in LBP: dollars are converted at the rate of the day they were entered */
+function debtBook(shifts){const o={};const add=(d,sign,rate)=>{const v=money(d,rate);if(!v)return;const k=String(d.name||'').trim()||'بلا اسم';o[k]=(o[k]||0)+sign*v;};
+ for(const sh of shifts){for(const d of sh.debts||[])add(d,1,sh.rate);for(const d of sh.oldDebts||[])add(d,-1,sh.rate);}
+ return Object.keys(o).filter(k=>o[k]).map(k=>({name:k,lbp:o[k]})).sort((a,b)=>b.lbp-a.lbp);}
+/* Replays shifts (sales and refills) and tank events (actual balance, zeroing) in the order they reached the server.
+   A zeroing carries the meter readings at the moment the tank ran dry, so sales up to them are counted once. */
+function tankState(shifts,events,meters){
+ const st={};TANKS.forEach(t=>st[t.id]={bal:null,sold:0,lastFill:null});const wm={},zeros={},map={};meters.forEach(m=>map[m.id]=tankOf(m));
+ const all=shifts.map(s=>({at:s.sentAt||'',sh:s})).concat(events.map(e=>({at:e.at,ev:e}))).sort((a,b)=>a.at<b.at?-1:a.at>b.at?1:0);
+ for(const x of all){
+  if(x.sh){const sh=x.sh;
+   for(const a of sh.accounts||[])for(const id in a.meters||{}){const k=map[id],T=st[k];if(!T)continue;for(const h of a.meters[id]){if(!filled(h.s)||!filled(h.e))continue;const l=Math.max(0,num(h.e)-Math.max(num(h.s),wm[id]||0));if(T.bal!==null){T.bal-=l;T.sold+=l;}}}
+   for(const t of sh.tips||[]){const T=st[t.tank],l=num(t.liters);if(T&&T.bal!==null&&l>0){T.bal+=l;T.lastFill={liters:l+(T.lastFill&&T.lastFill.sid===sh.id?T.lastFill.liters:0),date:sh.date,sid:sh.id};}}
+   continue;}
+  const e=x.ev,T=st[e.tank];if(!T)continue;
+  if(e.type==='set'){T.bal=num(e.liters);T.sold=0;T.lastFill=null;for(const id in map)if(map[id]===e.tank)delete wm[id];}
+  else if(e.type==='zero'&&T.bal!==null){const d=e.data||{};
+   /* over: litres sold after it ran dry that already came in with a sent shift */
+   let over=0;for(const id in d.readings||{}){const r=num(d.readings[id]),end=num((d.from||{})[id]),l=Math.max(0,r-Math.max(end,wm[id]||0));T.bal-=l;T.sold+=l;over+=Math.max(0,end-r);wm[id]=r;}
+   /* pend: tanker litres that came before it ran dry but are still in an unsent shift */
+   const next=num(d.keep)-over-num(d.pend),diff=T.bal-next;zeros[e.id]={diff,sold:Math.max(0,T.sold-over)};T.bal=next;T.sold=over;T.lastFill=null;}
+ }
+ return {tanks:st,zeros};}
+const plain=n=>String(Math.round(num(n)));
+const dots=n=>String(Math.round(num(n))).replace(/\B(?=(\d{3})+(?!\d))/g,'.');
+/* the two company messages, worded exactly like the station's own */
+function companyMessages(date,tanks,sum){
+ const a='محطة التبانة الوليد\n\n'+date.replace(/-/g,'/')+'\n'+TANKS.map(t=>t.msg+' '+(tanks[t.id]===null?'؟':plain(tanks[t.id]))).join('\n');
+ const b=['مبيع بنزين. '+plain(sum.benzine),'مبيع مازوت '+plain(sum.diesel),'مبيع غاز '+plain(sum.gas),'مبيع زيت '+dots(sum.oil),'مغسل عدد. '+plain(sum.cars),'فرق بونات '+dots(sum.buyExtra)].join('\n');
+ return [a,b];}
 function priceDiffs(p,cfg){const d=[],q=cfg.prices,add=(n,a,b)=>{if(num(a)!==num(b))d.push(n+': عند العامل '+fmt(a)+' ، عندك '+fmt(b));};
  for(const f of ['b95','b98','diesel']){add('تنكة '+FUELS[f],p.tank[f],q.tank[f]);add('إضافي شراء '+FUELS[f],p.extra[f],q.extra[f]);add('خصم الدرك '+FUELS[f],p.disc.darak[f],q.disc.darak[f]);add('خصم الجيش '+FUELS[f],p.disc.army[f],q.disc.army[f]);}
- add('ليتر الغاز',p.gas,q.gas);return d;}
+ add('ليتر الغاز',Math.round(literPrice(p,'gas')),Math.round(literPrice(q,'gas')));return d;}
 function auditShift(sh,cfg){const w=[];(sh.accounts||[]).forEach((a,i)=>{const used=Object.values(a.meters||{}).some(r=>r.some(x=>filled(x.e)))||(a.coupons||[]).length||(a.buys||[]).length;if(!used)return;
    let d=priceDiffs(a.p,cfg);if(!d.length)return;
    if((cfg.history||[]).some(h=>!priceDiffs(a.p,{prices:h}).length)){w.push('حساب '+(i+1)+': مسعّر على أسعار سابقة محفوظة عندك');return;}
@@ -128,12 +167,12 @@ const daysAgo=n=>new Date(Date.now()-n*864e5).toISOString().slice(0,10);
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const L=v=>'<bdi dir="ltr">'+fmt(v)+'</bdi>';
 /* kept on the phone: the session, the unsent draft and shifts waiting for internet */
-const S={auth:null,cfg:null,me:null,last:{},mine:[],drafts:{},outbox:[],draft:null,edit:null,w:null};
+const S={auth:null,cfg:null,me:null,last:{},mine:[],debts:[],tanks:null,zeros:[],z:null,zmsg:null,calc:'',levels:{},cdate:'',msgs:null,drafts:{},outbox:[],draft:null,edit:null,w:null};
 let storageOK=true,tab='meters',flash='',needsSetup=false,dateF='all',M={users:[],shifts:[],debts:[]};
-function save(){try{localStorage.setItem(KEY,JSON.stringify({auth:S.auth,cfg:S.cfg,me:S.me,last:S.last,mine:S.mine,drafts:S.drafts,outbox:S.outbox}));}catch(e){storageOK=false;}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify({auth:S.auth,cfg:S.cfg,me:S.me,last:S.last,mine:S.mine,debts:S.debts,tanks:S.tanks,zeros:S.zeros,drafts:S.drafts,outbox:S.outbox}));}catch(e){storageOK=false;}}
 function load(){try{const t=localStorage.getItem(KEY);if(t)Object.assign(S,JSON.parse(t));localStorage.setItem(KEY+'-t','1');}catch(e){storageOK=false;}pickDraft();}
 const isManager=()=>S.auth&&S.auth.role==='manager';
-function pickDraft(){S.draft=null;if(S.auth&&S.auth.role==='worker'&&S.cfg){S.draft=S.drafts[S.auth.uid]||(S.drafts[S.auth.uid]=newDraft());if(!S.draft.wash)S.draft.wash=emptyWash();}}
+function pickDraft(){S.draft=null;if(S.auth&&S.auth.role==='worker'&&S.cfg){S.draft=S.drafts[S.auth.uid]||(S.drafts[S.auth.uid]=newDraft());if(!S.draft.wash)S.draft.wash=emptyWash();if(!S.draft.tankers)S.draft.tankers=[{}];if(!S.draft.book)S.draft.book=[];}}
 const get=p=>p.split('.').reduce((o,k)=>o==null?o:o[k],S);
 function set(p,v){const k=p.split('.'),last=k.pop();let o=S;for(let i=0;i<k.length;i++){const x=k[i];if(o[x]==null)o[x]=/^\d+$/.test(k[i+1]||last)?[]:{};o=o[x];}o[last]=v;}
 /* ---------- server ---------- */
@@ -145,8 +184,14 @@ async function api(action,data){const c=new AbortController(),t=setTimeout(()=>c
 /* ---------- draft ---------- */
 function emptyAccount(){return{p:clone(S.cfg.prices),meters:{},coupons:[],buys:[]};}
 function emptyWash(){return{count:'',lbp:'',usd:''};}
-function newDraft(){const d={id:uid(),date:today(),rate:S.cfg.rate,tipRate:S.cfg.tip,accounts:[emptyAccount()],company:[],cards:[],oil:[],wash:emptyWash(),debts:[],oldDebts:[],expenses:[],tips:[],cashLbp:'',cashUsd:''};return d;}
-function hasData(d){return d.accounts.some(a=>Object.values(a.meters).some(r=>r.some(x=>filled(x.e)))||a.coupons.length||a.buys.length)||d.company.length||d.cards.length||d.oil.length||Object.values(d.wash||{}).some(filled)||d.debts.length||d.oldDebts.length||d.expenses.length||d.tips.length||filled(d.cashLbp)||filled(d.cashUsd);}
+function newDraft(){const d={id:uid(),date:today(),rate:S.cfg.rate,tipRate:S.cfg.tip,accounts:[emptyAccount()],company:[],cards:[],oil:[],wash:emptyWash(),debts:[],oldDebts:[],expenses:[],tips:[],tankers:[{}],book:[],cashLbp:'',cashUsd:''};return d;}
+/* what is typed per tank and per debtor becomes ordinary shift rows */
+const bookUsed=b=>num(b.full)||['plbp','pusd','nlbp','nusd'].some(k=>filled(b[k]));
+function expand(src){const d=clone(src),tips=d.tips||[];(d.tankers||[]).forEach(tk=>TANKS.forEach(t=>{if(filled(tk[t.id]))tips.push({tank:t.id,fuel:t.fuel,liters:tk[t.id]});}));d.tips=tips;
+ (d.book||[]).forEach(b=>{if(num(b.full))d.oldDebts.push({name:b.name,lbp:String(b.full),usd:''});else if(filled(b.plbp)||filled(b.pusd))d.oldDebts.push({name:b.name,lbp:b.plbp||'',usd:b.pusd||''});
+  if(filled(b.nlbp)||filled(b.nusd))d.debts.push({name:b.name,lbp:b.nlbp||'',usd:b.nusd||''});});
+ delete d.tankers;delete d.book;return d;}
+function hasData(d){return d.accounts.some(a=>Object.values(a.meters).some(r=>r.some(x=>filled(x.e)))||a.coupons.length||a.buys.length)||d.company.length||d.cards.length||d.oil.length||Object.values(d.wash||{}).some(filled)||d.debts.length||d.oldDebts.length||d.expenses.length||d.tips.length||(d.tankers||[]).some(t=>Object.values(t).some(filled))||(d.book||[]).some(bookUsed)||filled(d.cashLbp)||filled(d.cashUsd);}
 function lastEnd(sh,id){let v='';sh.accounts.forEach(a=>(a.meters[id]||[]).forEach(x=>{if(filled(x.e))v=x.e;else if(filled(x.s))v=x.s;}));return v;}
 /* the newest end reading known: a shift still waiting on this phone beats the server */
 function knownEnd(id){for(let i=S.outbox.length-1;i>=0;i--){const v=lastEnd(S.outbox[i].shift,id);if(v!=='')return{end:v,who:S.outbox[i].shift.worker};}return S.last[id]||null;}
@@ -154,9 +199,9 @@ function myMeters(){const me=S.me,d=S.draft,all=S.cfg.meters;return all.filter(m
 function fillDraft(){const d=S.draft;if(!d||hasData(d))return;d.date=today();d.rate=S.cfg.rate;d.tipRate=S.cfg.tip;d.accounts=[d.accounts[0]];d.accounts[0].p=clone(S.cfg.prices);
  myMeters().forEach(m=>{const k=knownEnd(m.id);if(k)d.accounts[0].meters[m.id]=[{s:String(k.end),e:''}];});}
 function startNote(id,v){const k=knownEnd(id);return k&&filled(v)&&num(v)!==num(k.end)?`<div class="note">آخر نهاية مسجّلة: ${L(k.end)} (${esc(k.who)})</div>`:'';}
-function record(){const d=clone(S.draft);d.worker=S.auth.name;d.meterList=myMeters().filter(m=>d.accounts.some(a=>(a.meters[m.id]||[]).some(x=>filled(x.e))));
+function record(){const d=expand(S.draft);d.worker=S.auth.name;d.meterList=myMeters().filter(m=>d.accounts.some(a=>(a.meters[m.id]||[]).some(x=>filled(x.e))));
  d.accounts.forEach(a=>{for(const k in a.meters)if(!d.meterList.some(m=>m.id===k))delete a.meters[k];['coupons','buys'].forEach(k=>a[k]=a[k].filter(c=>num(c.count)));});['company','cards'].forEach(k=>d[k]=d[k].filter(c=>num(c.lbp)||num(c.usd)));return d;}
-const live=()=>compute(Object.assign({},S.draft,{meterList:myMeters()}));
+const live=()=>compute(Object.assign(expand(S.draft),{meterList:myMeters()}));
 const inp=(p,label,extra='')=>`<label class="f"><span>${label}</span><input inputmode="decimal" data-p="${p}" value="${esc(get(p))}" ${extra}></label>`;
 const txt=(p,label,extra='')=>`<label class="f"><span>${label}</span><input data-p="${p}" value="${esc(get(p))}" ${extra}></label>`;
 const sel=(p,label,opts,val)=>`<label class="f"><span>${label}</span><select data-p="${p}">${opts.map(o=>`<option value="${o[0]}" ${String(o[0])===String(val===undefined?get(p):val)?'selected':''}>${o[1]}</option>`).join('')}</select></label>`;
@@ -169,29 +214,72 @@ function meterCard(ai){const d=S.draft,a=d.accounts[ai];
    return `<div class="row3"><label class="f"><span>بداية${rows.length>1?' '+(j+1):''}</span><input inputmode="decimal" data-p="${base}.s" value="${esc(x.s)}"></label><label class="f"><span>نهاية</span><input inputmode="decimal" data-p="${base}.e" value="${esc(x.e)}"></label><div class="res" data-c="m.${ai}.${m.id}.${j}"></div></div>${ai===0&&j===0?startNote(m.id,x.s):''}`}).join('')+
   `<div class="mini">${btn('addHand','+ تسليم تاني','lnk',ai+'|'+m.id)}${rows.length>1?btn('delHand','حذف آخر تسليم','lnk red',ai+'|'+m.id):''}</div></div>`}).join('');}
 
+/* ---------- tanks ---------- */
+const wa=(phone,text)=>'https://wa.me/'+(phone||'')+'?text='+encodeURIComponent(text);
+const link=(href,label)=>`<a class="open" target="_blank" rel="noopener" href="${esc(href)}">${label}</a>`;
+const dmy=d=>String(d).replace(/-/g,'/');
+const diffText=d=>d>0?'ناقص '+fmt(d)+' ليتر':d<0?'زايد '+fmt(-d)+' ليتر':'مطابق';
+const zeroText=z=>`تصفير خزان: ${TANK[z.tank].name}\nالتاريخ: ${dmy(z.date)}\nالحالة: ${diffText(Math.round(z.diff*100)/100)}\nالكمية المباعة: ${fmt(z.sold)} ليتر\nبواسطة: ${z.who}`;
+const zeroLinks=z=>{const p=S.cfg.phones||{};return link(wa(p.manager,zeroText(z)),'واتساب للمحاسب')+link(wa(p.boss,zeroText(z)),'واتساب للمدير');};
+const lastOf=id=>isManager()?(M.last||{})[id]:S.last[id];
+const pendOf=id=>!isManager()&&S.draft?S.draft.tankers.reduce((a,k)=>a+num(k[id]),0):0;
+function zeroForm(){const z=S.z,t=TANK[z.tank],T=S.tanks[z.tank];
+ return card('تصفير '+t.name,`<p class="hint">اكتب قراءة كل عداد <b>لحظة ما فضي الخزان</b>. يلي انباع بعدها بينحسب على التعبئة الجديدة.</p>`+
+ S.cfg.meters.filter(m=>tankOf(m)===z.tank).map(m=>{const k=lastOf(m.id);return `${inp('z.r.'+m.id,esc(m.name)+(k?' (آخر قراءة '+fmt(k.end)+')':''))}`;}).join('')+
+ (T&&T.lastFill?`<div class="chips"><label><input type="checkbox" data-zf ${z.fillAfter?'checked':''}> آخر تعبئة محفوظة (${L(T.lastFill.liters)} ل بتاريخ ${esc(T.lastFill.date)}) نزلت <b>بعد</b> ما فضي</label></div>`:'')+
+ (pendOf(z.tank)?`<div class="chips"><label><input type="checkbox" data-zp ${z.pendBefore?'checked':''}> في ${L(pendOf(z.tank))} ل بورديتك لسا ما انبعتت، ونزلت <b>قبل</b> ما فضي</label></div>`:'')+
+ btn('doZero','تأكيد التصفير','wide pri')+btn('cancelZero','إلغاء','wide'));}
+function tanksView(){const T=S.tanks;if(!T)return card('الخزانات','<p class="hint">عم بحمّل…</p>');
+ const table=`<table class="tk"><tr><th>الخزان</th><th>فيه (ل)</th><th>بيساع بعد</th><th></th></tr>${TANKS.map(t=>{const b=T[t.id].bal;return `<tr><td>${t.name}</td><td class="${b!==null&&b<0?'bad':''}">${b===null?'—':L(Math.round(b))}</td><td>${b===null?'—':L(Math.round(t.cap-b))}</td><td>${b===null?'':btn('startZero','تصفير','lnk',t.id)}</td></tr>`}).join('')}</table><p class="hint">الأرقام بتتحدّث بعد حفظ الوردية.</p>`;
+ return (S.zmsg?card('✓ انعمل التصفير — ابعت الرسالة',`<p>${esc(zeroText(S.zmsg)).replace(/\n/g,'<br>')}</p>`+zeroLinks(S.zmsg)):'')+(S.z?zeroForm():'')+card('الخزانات',table)+
+ (isManager()?card('',`<details><summary>إدخال الرصيد الفعلي (ليتر)</summary><p class="hint">عبّي بس الخزانات يلي بدك تصلّح رصيدها، وأحسن وقت بعد ما تنبعت وردية التسليم.</p>${TANKS.map(t=>inp('levels.'+t.id,t.name+' (السعة '+fmt(t.cap)+')')).join('')}${btn('saveLevels','حفظ الرصيد','wide pri')}</details>`):'')+
+ (S.zeros.length?card('سجل التصفير',S.zeros.map(z=>`<details class="item"><summary>${esc(z.date)} — ${TANK[z.tank].name} — ${diffText(Math.round(z.diff*100)/100)}</summary><p class="hint">المباع: ${L(z.sold)} ل — ${esc(z.who)}</p>${zeroLinks(z)}${isManager()?btn('voidZero','إلغاء هالتصفير','lnk red',esc(z.id)):''}</details>`).join('')):'');}
+/* ---------- debtors ---------- */
+function debtors(){const o={};S.debts.forEach(d=>o[d.name]=d.lbp);
+ S.outbox.filter(q=>!(S.mine||[]).some(m=>m.id===q.shift.id)).forEach(q=>{const add=(l,sign)=>(l||[]).forEach(d=>{const v=Math.round(num(d.lbp)+num(d.usd)*num(q.shift.rate)),k=String(d.name||'').trim()||'بلا اسم';if(v)o[k]=(o[k]||0)+sign*v;});add(q.shift.debts,1);add(q.shift.oldDebts,-1);});
+ (S.draft?S.draft.book:[]).forEach(b=>{if(bookUsed(b)&&!(b.name in o))o[b.name]=0;});
+ return Object.keys(o).filter(k=>o[k]||(S.draft&&S.draft.book.some(b=>b.name===k&&bookUsed(b)))).map(k=>({name:k,lbp:o[k]})).sort((a,b)=>b.lbp-a.lbp);}
+const inUsd=v=>num(S.cfg.rate)?' (≈ '+L(Math.round(v/num(S.cfg.rate)*100)/100)+'$)':'';
+function vDebtors(){const list=debtors();
+ return card('المديونين',list.map(x=>{const b=S.draft.book.find(y=>y.name===x.name)||{};const n=esc(x.name),full=num(b.full);
+  const f=(k,label)=>`<label class="f"><span>${label}</span><input inputmode="decimal" data-bk="${n}" data-f="${k}" value="${esc(b[k]||'')}" ${full&&k[0]==='p'?'disabled':''}></label>`;
+  return `<div class="item debtor"><div class="mh"><b>${n}</b></div><div>الباقي: <b>${L(x.lbp)}</b> ل.ل${inUsd(x.lbp)}</div>
+  <div class="row2">${f('plbp','تسديد ليرة')}${f('pusd','تسديد دولار')}</div><div class="row2">${f('nlbp','دين جديد ليرة')}${f('nusd','دين جديد دولار')}</div>
+  ${x.lbp>0||full?`<div class="chips"><label><input type="checkbox" data-full="${n}" data-v="${x.lbp}" ${full?'checked':''}> ✓ تسدد كامل المبلغ${full?' ('+L(full)+' ل.ل)':''}</label></div>`:''}</div>`}).join('')||'<p class="hint">ما في مديونين مسجّلين.</p>')+
+ '<p class="hint">يلي بتقبضه بينحسب على غلتك. الدولار بيتحوّل ليرة على سعر اليوم. لا تنسى تبعت الوردية من «الصندوق».</p>';}
+/* ---------- gas helper ---------- */
+const gas10=()=>num(S.cfg.prices.gas10)||Math.round(num(S.cfg.prices.gas)*GAS10_LITERS);
+function gasCard(){const p=gas10();if(!p||!myMeters().some(m=>m.fuel==='gas'))return '';
+ return card('أسعار الغاز',`<table><tr><td>سعر الليتر</td><td>${L(Math.round(p/GAS10_LITERS))}</td></tr><tr><td>10 كيلو (17.7 ل)</td><td>${L(p)}</td></tr><tr><td>12.5 كيلو</td><td>${L(Math.round(p*1.25))}</td></tr></table>${inp('calc','الزبون بدو بمبلغ (ل.ل)')}<div class="res" id="gascalc"></div>`);}
+/* ---------- company messages ---------- */
+function mCompany(){if(!S.cdate)S.cdate=daysAgo(1);const r=S.msgs&&S.msgs.date===S.cdate?S.msgs:null;
+ return card('رسائل الشركة',`<label class="f"><span>تاريخ الورديات</span><input type="date" data-p="cdate" value="${esc(S.cdate)}"></label>${btn('company','جهّز الرسائل','wide pri')}`)+
+ (r?card('',`<p class="hint">ورديات هالتاريخ: ${r.count}. راجع الأرقام قبل ما تبعت.${r.messages[0].includes('؟')?' <b class="bad">«؟» يعني خزان ما انحط رصيده.</b>':''}</p>`)+r.messages.map((x,i)=>card('الرسالة '+(i+1),`<pre>${esc(x)}</pre>${link(wa('',x),'إرسال بواتساب')}`)).join(''):'');}
 /* ---------- login ---------- */
 const field=(id,label,extra='')=>`<label class="f"><span>${label}</span><input id="${id}" ${extra}></label>`;
 function vLogin(){
  if(!API_URL)return card('البرنامج مش مربوط بعد','<p class="hint">ناقص رابط السيرفر.</p>');
- if(needsSetup)return card('تفعيل المدير (مرة واحدة)',`<p class="hint">رمز التفعيل موجود بجدول Google، صفحة «التفعيل».</p>${field('act','رمز التفعيل','autocomplete="off"')}${field('p1','اختار كلمة سر المدير (6 على الأقل)','type="password" autocomplete="new-password"')}${field('p2','عيدها','type="password" autocomplete="new-password"')}${btn('activate','تفعيل','wide pri')}`);
+ if(needsSetup)return card('تفعيل المحاسب (مرة واحدة)',`<p class="hint">رمز التفعيل موجود بجدول Google، صفحة «التفعيل».</p>${field('act','رمز التفعيل','autocomplete="off"')}${field('p1','اختار كلمة سر المحاسب (6 على الأقل)','type="password" autocomplete="new-password"')}${field('p2','عيدها','type="password" autocomplete="new-password"')}${btn('activate','تفعيل','wide pri')}`);
  return card('دخول العامل',`${field('code','الكود','inputmode="numeric" autocomplete="username"')}${field('pass','كلمة السر','type="password" autocomplete="current-password"')}${btn('login','دخول','wide pri')}`)+
- card('',`<details><summary>دخول المدير</summary>${field('mpass','كلمة سر المدير','type="password" autocomplete="current-password"')}${btn('mlogin','دخول المدير','wide')}</details>`);}
+ card('',`<details><summary>دخول الإدارة (المحاسب / المدير)</summary>${field('mpass','كلمة السر','type="password" autocomplete="current-password"')}${btn('mlogin','دخول','wide')}</details>`);}
 /* ---------- worker ---------- */
 function header(){const d=S.draft,n=S.outbox.filter(o=>o.uid===S.auth.uid);
  return card('',`<div class="row2"><div class="who">👤 <b>${esc(S.auth.name)}</b></div><label class="f"><span>تاريخ بداية الوردية</span><input type="date" data-p="draft.date" value="${esc(d.date)}"></label></div><div class="mini">${btn('refresh','🔄 تحديث الأسعار والقراءات','lnk')}${btn('logout','خروج','lnk red')}</div>`)+
  (n.length?card('⏳ ورديات ناطرة الإرسال',n.map(o=>`<div class="hist"><span>${esc(o.shift.date)}${o.error?' — <span class="bad">'+esc(o.error)+'</span>':' — ناطرة إنترنت'}</span>${o.error?btn('reopen','رجّعها للتعديل','lnk',o.shift.id):''}</div>`).join('')+btn('flush','إرسال هلق','wide pri')):'');}
 function prices(ai){const p=S.draft.accounts[ai].p,dif=JSON.stringify(p)!==JSON.stringify(S.cfg.prices);
- const t=[['تنكة بنزين 95',p.tank.b95],['تنكة مازوت',p.tank.diesel],['ليتر الغاز',p.gas],['خصم الدرك بنزين',p.disc.darak.b95],['خصم الجيش / الأمن العام',p.disc.army.b95],['إضافي شراء بنزين',p.extra.b95],['خصم الدرك مازوت',p.disc.darak.diesel],['خصم الجيش مازوت',p.disc.army.diesel],['إضافي شراء مازوت',p.extra.diesel]];
+ const t=[['تنكة بنزين 95',p.tank.b95],['تنكة مازوت',p.tank.diesel],['ليتر الغاز',Math.round(literPrice(p,'gas'))],['خصم الدرك بنزين',p.disc.darak.b95],['خصم الجيش / الأمن العام',p.disc.army.b95],['إضافي شراء بنزين',p.extra.b95],['خصم الدرك مازوت',p.disc.darak.diesel],['خصم الجيش مازوت',p.disc.army.diesel],['إضافي شراء مازوت',p.extra.diesel]];
  return `<details><summary>الأسعار المستعملة${S.draft.accounts.length>1?' بهالحساب':''}</summary><table>${t.map(x=>`<tr><td>${x[0]}</td><td>${L(x[1])}</td></tr>`).join('')}</table>${dif?btn('usePrices','خد الأسعار الحالية','wide',ai):''}</details>`;}
 function vMeters(){const d=S.draft;
  return d.accounts.map((a,i)=>card(d.accounts.length>1?(i?'الحساب الثاني (بعد تغيّر السعر)':'الحساب الأول (قبل تغيّر السعر)'):'العدادات',meterCard(i)+prices(i))).join('')+
- (d.accounts.length<2?btn('acc2','⚡ تغيّر السعر؟ افتح حساب ثاني','wide'):btn('delAcc2','إلغاء الحساب الثاني','wide red'));}
+ (d.accounts.length<2?btn('acc2','⚡ تغيّر السعر؟ افتح حساب ثاني','wide'):btn('delAcc2','إلغاء الحساب الثاني','wide red'))+gasCard();}
 function vPay(){const d=S.draft;
  return (!S.me||S.me.oil||d.oil.length?lines('oil','زيوت (مبيع)',b=>`<div class="row2">${txt(b+'.type','النوع')}${inp(b+'.count','العدد')}</div><div class="row2">${inp(b+'.lbp','سعر الحبة ليرة')}${inp(b+'.usd','سعر الحبة دولار')}</div>`,'+ زيت'):'')+
  (!S.me||S.me.wash||Object.values(d.wash).some(filled)?card('مغسل السيارات',`${inp('draft.wash.count','عدد السيارات')}<div class="row2">${inp('draft.wash.lbp','المبلغ ليرة')}${inp('draft.wash.usd','المبلغ دولار')}</div>`):'')+
- lines('tips','إكرامية الصهاريج',b=>`<div class="row2">${sel(b+'.fuel','الصنف',[['b95','بنزين'],['diesel','مازوت'],['gas','غاز']])}${inp(b+'.liters','ليترات الصهريج')}</div>`,'+ صهريج')+
- lines('debts','ديون اليوم (ما اندفعت)',b=>txt(b+'.name','اسم الزبون')+both(b),'+ دين')+
- lines('oldDebts','دين قديم قبضته',b=>txt(b+'.name','اسم الزبون')+both(b),'+ دين مقبوض')+
+ card('إكرامية الصهاريج — كم ليتر نزل بكل خزان',d.tankers.map((tk,i)=>`<div class="item">${d.tankers.length>1?`<div class="mh"><b>صهريج ${i+1}</b>${btn('delRow','✕','x','draft.tankers.'+i)}</div>`:''}<div class="row3">${TANKS.slice(0,3).map(t=>inp(`draft.tankers.${i}.${t.id}`,t.name)).join('')}</div><div class="row3">${TANKS.slice(3).map(t=>inp(`draft.tankers.${i}.${t.id}`,t.name)).join('')}</div></div>`).join('')+
+ d.tips.map((t,i)=>`<div class="hist"><span>${(TANK[t.tank]||{}).name||FUELS[t.fuel]}: ${L(num(t.liters))} ل</span>${btn('delRow','✕','x','draft.tips.'+i)}</div>`).join('')+
+ `<div class="res" id="tipsum"></div>`+btn('addTanker','+ صهريج تاني','wide'))+
+ lines('debts','دين لزبون جديد (مش بقائمة المديونين)',b=>txt(b+'.name','اسم الزبون')+both(b),'+ دين')+
+ lines('oldDebts','دين قديم قبضته (مش بالقائمة)',b=>txt(b+'.name','اسم الزبون')+both(b),'+ دين مقبوض')+
  lines('expenses','مصاريف',b=>txt(b+'.name','شو المصروف')+both(b),'+ مصروف');}
 function couponList(ai,kind){const d=S.draft,list=d.accounts[ai][kind];
  return list.map((c,j)=>{const b=`draft.accounts.${ai}.${kind}.${j}`,E=ENT[c.ent];const fuels=E.f.filter(f=>f!=='b98'||S.cfg.meters.some(m=>m.fuel==='b98'));
@@ -215,7 +303,7 @@ function breakdown(r){const row=(n,v,c='')=>`<tr class="${c}"><td>${n}</td><td>$
  ${row('كاش ليرة',r.cashLbp)}${row('كاش دولار ('+fmt(r.cashUsd)+'$)',r.cashUsdLbp)}${row('بونات تعبئة',r.coupons)}${row('بونات الشركة (سلف)'+usdNote(r.usd.company),r.company)}${row('مونتي باي'+usdNote(r.usd.monty),r.monty)}${row('OJM'+usdNote(r.usd.ojm),r.ojm)}${row('بونات مشتراة',r.buys)}${row('ديون غير مسددة',r.debts)}${row('مصاريف',r.expenses)}${row('إكرامية صهاريج',r.tips)}${row('المسلَّم',r.delivered,'tot')}${row('الفرق ('+r.status+')',r.diff,'tot '+(r.diff<0?'bad':r.diff>0?'warn':'good'))}</table>`;}
 
 function vCash(){
- return card('الصندوق',`<div class="row2">${inp('draft.cashLbp','الكاش ليرة')}${inp('draft.cashUsd','الكاش دولار')}</div>`)+card('الحساب','<div id="bd"></div>')+btn('send','✓ خلصت — ابعت الوردية للمدير','wide pri')+
+ return card('الصندوق',`<div class="row2">${inp('draft.cashLbp','الكاش ليرة')}${inp('draft.cashUsd','الكاش دولار')}</div>`)+card('الحساب','<div id="bd"></div>')+btn('send','✓ خلصت — ابعت الوردية للإدارة','wide pri')+
  (S.mine.length?card('آخر وردياتك المبعوتة',S.mine.slice().reverse().map(s=>`<div class="hist"><span>${esc(s.date)} — ${s.status} ${L(s.diff)}</span></div>`).join('')):'');}
 /* ---------- manager ---------- */
 function mShifts(){const all=M.shifts,dates=[...new Set(all.map(x=>x.date))].sort().reverse();if(dateF!=='all'&&!dates.includes(dateF))dateF='all';
@@ -228,38 +316,41 @@ function mShifts(){const all=M.shifts,dates=[...new Set(all.map(x=>x.date))].sor
  const gaps=meterGaps(all);
  const rows=[['المطلوب',T.required],['المسلَّم',T.delivered],['الفرق',T.diff],['مبيع العدادات',T.meters],['كاش ليرة',T.cashLbp],['كاش دولار',T.cashUsd],['بونات تعبئة',T.coupons],['بونات الشركة (سلف)'+usdNote(usd.company),T.company],['مونتي باي'+usdNote(usd.monty),T.monty],['OJM'+usdNote(usd.ojm),T.ojm],['مونتي باي + OJM'+usdNote(usd.monty+usd.ojm),T.monty+T.ojm],['بونات مشتراة',T.buys],['مجموع الشراء الإضافي',T.buyExtra],['ديون',T.debts],['دين مقبوض',T.oldDebt],['مصاريف',T.expenses],['زيوت',T.oil],['مغسل السيارات',T.wash],['عدد السيارات المغسولة',T.cars],['إكرامية بنزين',tips.b95],['إكرامية مازوت',tips.diesel],['إكرامية غاز',tips.gas],...Object.entries(liters).map(([f,v])=>['ليترات '+FUELS[f],v])];
  return h+(gaps.length?card('⚠️ العدادات ما بتتطابق',`<div class="alert">${gaps.slice(-10).map(esc).join('<br>')}</div>`):'')+card('الورديات',cards)+card('المجموع',`<table>${rows.map(([a,b])=>`<tr><td>${a}</td><td>${L(b)}</td></tr>`).join('')}</table>`);}
-function mDebts(){return card('ديون الزباين (الباقي عليهم)',`<table>${M.debts.map(x=>`<tr><td>${esc(x.name)}</td><td>${x.lbp?L(x.lbp)+' ل.ل ':''}${x.usd?L(x.usd)+'$':''}</td></tr>`).join('')||'<tr><td>ما في ديون</td></tr>'}</table><p class="hint">الناقص (−) معناه الزبون دافع زيادة. اكتب اسم الزبون دايماً بنفس الشكل.</p>`);}
+function mDebts(){return card('ديون الزباين (الباقي عليهم)',`<table>${M.debts.map(x=>`<tr><td>${esc(x.name)}</td><td>${L(x.lbp)} ل.ل<br><small>${inUsd(x.lbp)}</small></td></tr>`).join('')||'<tr><td>ما في ديون</td></tr>'}</table><p class="hint">الناقص (−) معناه الزبون دافع زيادة.</p>`);}
 function mPrices(){const e='edit',p='edit.prices',c=S.edit;if(!c)return card('','<p class="hint">عم بحمّل…</p>');
  const b98=c.meters.some(m=>m.fuel==='b98');
- return card('الأسعار والخصومات',`<div class="row3">${inp(p+'.tank.b95','تنكة بنزين 95')}${inp(p+'.tank.diesel','تنكة مازوت')}${inp(p+'.gas','ليتر الغاز')}</div>
+ return card('الأسعار والخصومات',`<div class="row3">${inp(p+'.tank.b95','تنكة بنزين 95')}${inp(p+'.tank.diesel','تنكة مازوت')}${inp(p+'.gas10','سعر 10 كيلو غاز')}</div>
  <div class="row3">${inp(p+'.disc.darak.b95','خصم الدرك بنزين')}${inp(p+'.disc.army.b95','خصم الجيش/أ.العام بنزين')}${inp(p+'.extra.b95','إضافي شراء بنزين')}</div><div class="row3">${inp(p+'.disc.darak.diesel','خصم الدرك مازوت')}${inp(p+'.disc.army.diesel','خصم الجيش/أ.العام مازوت')}${inp(p+'.extra.diesel','إضافي شراء مازوت')}</div>
  ${b98?`<div class="row2">${inp(p+'.tank.b98','تنكة بنزين 98')}${inp(p+'.extra.b98','إضافي شراء 98')}</div><div class="row2">${inp(p+'.disc.darak.b98','خصم الدرك 98')}${inp(p+'.disc.army.b98','خصم الجيش 98')}</div>`:''}
  <div class="row2">${inp(e+'.rate','سعر صرف الدولار')}${inp(e+'.tip','إكرامية كل 1000 ليتر')}</div>
- <details><summary>العدادات (${c.meters.length})</summary>${c.meters.map((m,i)=>`<div class="row3">${txt(`edit.meters.${i}.name`,'الاسم')}${sel(`edit.meters.${i}.fuel`,'الصنف',Object.entries(FUELS))}${btn('delMeter','حذف','lnk red',i)}</div>`).join('')}${btn('addMeter','+ عداد','wide')}</details>
+ <div class="row2">${txt('edit.phones.manager','واتساب المحاسب (مع رمز البلد 961)','inputmode="tel"')}${txt('edit.phones.boss','واتساب المدير','inputmode="tel"')}</div>
+ <details><summary>العدادات (${c.meters.length})</summary>${c.meters.map((m,i)=>`<div class="row3">${txt(`edit.meters.${i}.name`,'الاسم')}${sel(`edit.meters.${i}.fuel`,'الصنف',Object.entries(FUELS))}${sel(`edit.meters.${i}.tank`,'الخزان',[['','— بلا خزان (ما بينقص من الستوك) —']].concat(TANKS.map(t=>[t.id,t.name])),tankOf(m))}${btn('delMeter','حذف','lnk red',i)}</div>`).join('')}${btn('addMeter','+ عداد','wide')}</details>
  ${btn('saveCfg','حفظ (بيوصل لكل العمال)','wide pri')}`);}
 function mWorkers(){if(!S.w||!S.edit)return card('','<p class="hint">عم بحمّل…</p>');
- return card('العمال',S.w.map((w,i)=>`<details class="item" ${w.id?'':'open'}><summary>${esc(w.name||'عامل جديد')}${w.active?'':' (موقوف)'}</summary><div class="row2">${txt(`w.${i}.name`,'الاسم')}${txt(`w.${i}.code`,'الكود (أرقام)','inputmode="numeric"')}</div>${txt(`w.${i}.password`,w.id?'كلمة سر جديدة (اتركها فاضية إذا ما بدك تغيّرها)':'كلمة السر (4 على الأقل)','autocomplete="off"')}
+ return card('حساب «مدير»',`<p class="hint">${M.hasBoss?'الحساب مفعّل. اكتب كلمة سر جديدة إذا بدك تغيّرها.':'بنفس صلاحيات المحاسب. اختار له كلمة سر (6 على الأقل).'}</p>${field('bosspass','كلمة سر المدير','type="password" autocomplete="new-password"')}${btn('setBoss','حفظ','wide')}`)+card('العمال',S.w.map((w,i)=>`<details class="item" ${w.id?'':'open'}><summary>${esc(w.name||'عامل جديد')}${w.active?'':' (موقوف)'}</summary><div class="row2">${txt(`w.${i}.name`,'الاسم')}${txt(`w.${i}.code`,'الكود (أرقام)','inputmode="numeric"')}</div>${txt(`w.${i}.password`,w.id?'كلمة سر جديدة (اتركها فاضية إذا ما بدك تغيّرها)':'كلمة السر (4 على الأقل)','autocomplete="off"')}
   <p class="hint">عداداته (بلا اختيار = كلهم):</p><div class="chips">${S.edit.meters.map(m=>`<label><input type="checkbox" data-wm="${i}|${esc(m.id)}" ${w.meters.includes(m.id)?'checked':''}> ${esc(m.name)}</label>`).join('')}</div><div class="chips"><label><input type="checkbox" data-wk="${i}|oil" ${w.oil?'checked':''}> بيبيع زيت</label><label><input type="checkbox" data-wk="${i}|wash" ${w.wash?'checked':''}> مغسل سيارات</label><label><input type="checkbox" data-wk="${i}|active" ${w.active?'checked':''}> الحساب فعّال</label></div>${btn('saveWorker','حفظ','wide pri',i)}</details>`).join('')+btn('addWorker','+ عامل','wide'));}
 /* ---------- render ---------- */
 const dkey=e=>e.firstElementChild.textContent.replace(/[\d()]/g,'').trim();
-const TABS_W=[['meters','العدادات'],['coupons','البونات'],['pay','زيت وديون'],['cash','الصندوق']],TABS_M=[['shifts','الورديات'],['debts','الديون'],['prices','الأسعار'],['workers','العمال']];
+const TABS_W=[['meters','العدادات'],['coupons','البونات'],['pay','زيت وديون'],['debtors','المديونين'],['tanks','الخزانات'],['cash','الصندوق']],TABS_M=[['shifts','الورديات'],['debts','الديون'],['tanks','الخزانات'],['company','الشركة'],['prices','الأسعار'],['workers','العمال']];
 function render(){const y=scrollY;let h='';const open=[...document.querySelectorAll('#main details')].map((e,i)=>e.open?i+dkey(e):null);
  if(!storageOK)h+='<div class="alert">⚠️ هالمتصفح ما عم يحفظ البيانات. افتح الرابط بمتصفح Chrome أو Safari العادي، مش بالوضع الخفي.</div>';
  if(flash){h+=`<div class="ok">${esc(flash)}</div>`;flash='';}
  const tabs=!S.auth||(!isManager()&&!S.draft)?[]:isManager()?TABS_M:TABS_W;
  if(tabs.length&&!tabs.some(t=>t[0]===tab))tab=tabs[0][0];
- if(!tabs.length)h+=vLogin();else if(isManager())h+={shifts:mShifts,debts:mDebts,prices:mPrices,workers:mWorkers}[tab]();else h+=header()+({meters:vMeters,coupons:vCoupons,pay:vPay,cash:vCash}[tab])();
+ if(!tabs.length)h+=vLogin();else if(isManager())h+={shifts:mShifts,debts:mDebts,tanks:tanksView,company:mCompany,prices:mPrices,workers:mWorkers}[tab]();else h+=header()+({meters:vMeters,coupons:vCoupons,pay:vPay,debtors:vDebtors,tanks:tanksView,cash:vCash}[tab])();
  $('#main').innerHTML=h;document.querySelectorAll('#main details').forEach((e,i)=>{if(open.includes(i+dkey(e)))e.open=true;});
  $('#nav').innerHTML=tabs.map(t=>`<button type="button" data-tab="${t[0]}" class="${t[0]===tab?'on':''}">${t[1]}</button>`).join('');
- $('#nav').style.gridTemplateColumns='repeat(4,1fr)';$('#bar').hidden=!S.draft||isManager();update();scrollTo(0,y);}
+ $('#nav').style.gridTemplateColumns=`repeat(${tabs.length||1},1fr)`;$('#bar').hidden=!S.draft||isManager();update();scrollTo(0,y);}
 function dialog(msg,isAsk){return new Promise(done=>{const o=document.createElement('div');o.className='dlg';
  o.innerHTML=`<div role="dialog" aria-modal="true"><p>${esc(msg).replace(/\n/g,'<br>')}</p><div class="row2"><button type="button" class="pri" data-dlg="1">${isAsk?'إيه':'تمام'}</button>${isAsk?'<button type="button" data-dlg="0">لأ</button>':''}</div></div>`;
  o.addEventListener('click',e=>{const b=e.target.closest('[data-dlg]');if(b){o.remove();done(b.dataset.dlg==='1');}});document.body.appendChild(o);});}
 const say=m=>dialog(m,false),ask=m=>dialog(m,true);
-function update(){const d=S.draft,e=$('#errs');if(!d||isManager()){e.hidden=true;return;}const r=live();
+function update(){const d=S.draft,e=$('#errs');
+ const gc=$('#gascalc');if(gc){const v=num(S.calc),p=gas10();gc.innerHTML=v&&p?'بيعبّي <b>'+L(Math.round(v*GAS10_LITERS/p*100)/100)+'</b> ليتر':'';}if(!d||isManager()){e.hidden=true;return;}const r=live();
  $('#bar').innerHTML=`<div>المطلوب<b>${L(r.required)}</b></div><div>المسلَّم<b>${L(r.delivered)}</b></div><div class="${r.diff<0?'bad':r.diff>0?'warn':'good'}">${r.status}<b>${L(r.diff)}</b></div>`;
  e.innerHTML=r.errors.map(esc).join('<br>');e.hidden=!e.innerHTML;
  if($('#bd'))$('#bd').innerHTML=breakdown(r);
+ if($('#tipsum')){const over=S.tanks?TANKS.filter(t=>S.tanks[t.id].bal!==null&&d.tankers.reduce((a,k)=>a+num(k[t.id]),0)>t.cap-S.tanks[t.id].bal+0.5):[];$('#tipsum').innerHTML=(r.tips?'الإكرامية: <b>'+L(r.tips)+'</b> ل.ل':'')+over.map(t=>'<br><span class="warn">تأكد: '+t.name+' أكتر من يلي بيساعه حسب الرصيد</span>').join('');}
  const sum=(id,label,lbp,usd)=>{const el=$(id);if(el)el.innerHTML=label+': <b>'+L(lbp)+'</b> ل.ل'+(usd?' <small>(منها '+L(usd)+'$ على سعر '+L(d.rate)+')</small>':'');};
  sum('#sum-company','المجموع باللبناني',r.company,r.usd.company);sum('#sum-monty','المجموع باللبناني',r.monty,r.usd.monty);sum('#sum-ojm','المجموع باللبناني',r.ojm,r.usd.ojm);sum('#sum-both','مونتي باي + OJM باللبناني',r.monty+r.ojm,r.usd.monty+r.usd.ojm);
  document.querySelectorAll('[data-c]').forEach(el=>{const k=el.dataset.c.split('.');let v='';
@@ -272,24 +363,24 @@ function update(){const d=S.draft,e=$('#errs');if(!d||isManager()){e.hidden=true
 const val=id=>$('#'+id).value;
 async function refresh(quiet){if(!S.auth)return;const r=await api('state',{since:daysAgo(60)});
  if(!r.ok){if(!quiet||!r.net)flash=r.error;return;}
- S.cfg=r.cfg;
- if(r.role==='manager'){M=r;S.edit=clone(r.cfg);S.w=r.users.map(u=>Object.assign({password:''},u));}
+ S.cfg=r.cfg;S.debts=r.debts||[];S.tanks=r.tanks;S.zeros=r.zeros||[];
+ if(r.role==='manager'){S.auth.name=r.name;M=r;S.edit=clone(r.cfg);if(!num(S.edit.prices.gas10)&&num(S.edit.prices.gas))S.edit.prices.gas10=Math.round(num(S.edit.prices.gas)*GAS10_LITERS);S.edit.phones=S.edit.phones||{manager:'',boss:''};S.w=r.users.map(u=>Object.assign({password:''},u));}
  else{S.me=r.me;S.auth.name=r.me.name;S.last=r.last;S.mine=r.mine;pickDraft();const old=JSON.stringify(S.draft.accounts[S.draft.accounts.length-1].p);fillDraft();
   if(hasData(S.draft)&&old!==JSON.stringify(S.cfg.prices))flash='السعر تغيّر. إذا بنص ورديتك سجّل قراءة النهاية وافتح حساب ثاني.';}
  save();}
-async function signedIn(r){S.auth={token:r.token,role:r.role,uid:r.uid,name:r.name||'المدير'};tab=r.role==='manager'?'shifts':'meters';
+async function signedIn(r){S.auth={token:r.token,role:r.role,uid:r.uid,name:r.name||'المحاسب'};tab=r.role==='manager'?'shifts':'meters';
  if(r.role==='worker'&&S.cfg)pickDraft();save();await refresh();}
 let sending=false;
 async function flush(){if(sending||!S.auth||isManager())return;sending=true;
  try{for(const o of S.outbox.filter(o=>o.uid===S.auth.uid)){const r=await api('submit',{shift:o.shift});
-   if(r.ok){S.outbox=S.outbox.filter(x=>x!==o);flash=r.dup?'الوردية كانت واصلة من قبل ✓':`وصلت للمدير ✓ الفرق: ${fmt(r.diff)} (${r.status})`;save();}
+   if(r.ok){S.outbox=S.outbox.filter(x=>x!==o);flash=r.dup?'الوردية كانت واصلة من قبل ✓':`وصلت للإدارة ✓ الفرق: ${fmt(r.diff)} (${r.status})`;save();}
    else{if(!r.net&&r.code!=='auth')o.error=r.error;else flash='الوردية محفوظة على التلفون، ورح تنبعت لما يرجع الإنترنت.';save();break;}}}
  finally{sending=false;}}
 const A={
  async activate(){if(val('p1')!==val('p2'))return say('كلمتين السر مش متل بعض');const r=await api('activate',{code:val('act'),password:val('p1')});if(!r.ok)return say(r.error);needsSetup=false;await signedIn(r);},
  async login(){const r=await api('login',{code:val('code'),password:val('pass')});if(!r.ok)return say(r.error);await signedIn(r);},
  async mlogin(){const r=await api('login',{manager:true,password:val('mpass')});if(!r.ok)return say(r.error);await signedIn(r);},
- async logout(){if(!await ask('بدك تطلع من الحساب؟'))return;S.auth=null;S.draft=null;M={users:[],shifts:[],debts:[]};S.edit=S.w=null;},
+ async logout(){if(!await ask('بدك تطلع من الحساب؟'))return;S.auth=null;S.draft=null;M={users:[],shifts:[],debts:[]};S.edit=S.w=null;S.z=S.zmsg=S.msgs=null;S.levels={};},
  async refresh(){await refresh();if(!flash)flash='تحدّثت';},
  addHand(a){const[i,id]=a.split('|'),m=S.draft.accounts[i].meters;m[id]=m[id]||[{s:'',e:''}];m[id].push({s:m[id][m[id].length-1].e,e:''});},
  async delHand(a){const[i,id]=a.split('|');if(await ask('حذف آخر تسليم؟'))S.draft.accounts[i].meters[id].pop();},
@@ -297,17 +388,25 @@ const A={
  async delAcc2(){if(await ask('حذف الحساب الثاني وكل يلي فيه؟'))S.draft.accounts.length=1;},
  async usePrices(i){if(!await ask('استبدال أسعار هالحساب بالأسعار الحالية؟'))return;S.draft.accounts[i].p=clone(S.cfg.prices);S.draft.rate=S.cfg.rate;S.draft.tipRate=S.cfg.tip;},
  addCp(a){const[i,kind,ent,k]=a.split('|');S.draft.accounts[i][kind].push({ent,fuel:'b95',k:+k,liters:20,count:''});},
+ addTanker(){S.draft.tankers.push({});},
  addCo(){S.draft.company.push({name:'',lbp:'',usd:''});},
  addCard(via){S.draft.cards.push({via,lbp:'',usd:''});},
  addLine(k){S.draft[k].push(k==='tips'?{fuel:'b95',liters:''}:k==='oil'?{type:'',count:'',lbp:'',usd:''}:{name:'',lbp:'',usd:''});},
  async delRow(path){if(!await ask('حذف هالسطر؟'))return;const k=path.split('.'),i=+k.pop();get(k.join('.')).splice(i,1);},
  async send(){const r=live();if(r.errors.length)return say('صلّح هالشي قبل:\n'+r.errors.join('\n'));if(!hasData(S.draft))return say('الوردية فاضية');
-  if(!await ask(`ابعت الوردية للمدير؟\nالفرق: ${fmt(r.diff)} (${r.status})\nما فيك تعدّلها بعد الإرسال.`))return;
+  if(!await ask(`ابعت الوردية للإدارة؟\nالفرق: ${fmt(r.diff)} (${r.status})\nما فيك تعدّلها بعد الإرسال.`))return;
   S.outbox.push({uid:S.auth.uid,shift:record()});S.drafts[S.auth.uid]=newDraft();pickDraft();fillDraft();tab='meters';save();await flush();await refresh(true);},
  async flush(){S.outbox.forEach(o=>delete o.error);await flush();await refresh(true);},
  async reopen(id){const o=S.outbox.find(x=>x.shift.id===id);if(!o)return;if(hasData(S.draft))return say('في وردية مفتوحة فيها أرقام. خلّصها أو فضّيها أول.');
-  const d=clone(o.shift);delete d.worker;delete d.meterList;d.id=uid();S.outbox=S.outbox.filter(x=>x!==o);S.drafts[S.auth.uid]=d;pickDraft();},
+  const d=clone(o.shift);delete d.worker;delete d.meterList;d.id=uid();d.book=[];d.tankers=[{}];d.tips=(d.tips||[]).filter(t=>{if(!t.tank)return true;let k=d.tankers.find(x=>!filled(x[t.tank]));if(!k)d.tankers.push(k={});k[t.tank]=t.liters;return false;});S.outbox=S.outbox.filter(x=>x!==o);S.drafts[S.auth.uid]=d;pickDraft();},
  async void(id){if(!await ask('إلغاء هالوردية؟ بتضل بالجدول ومعلّمة «ملغاة».'))return;const r=await api('voidShift',{id});if(!r.ok)return say(r.error);await refresh();},
+ startZero(id){if(S.outbox.length)return say('في وردية ناطرة الإرسال. ابعتها أول.');const r={};S.cfg.meters.filter(m=>tankOf(m)===id).forEach(m=>{const k=lastOf(m.id);r[m.id]=k?String(k.end):'';});S.z={tank:id,r,fillAfter:false,pendBefore:false};S.zmsg=null;},
+ cancelZero(){S.z=null;},
+ async doZero(){const z=S.z;if(!await ask('متأكد بدك تصفّر '+TANK[z.tank].name+'؟ القراءات لحظة ما فضي: '+Object.entries(z.r).map(([id,v])=>id+' = '+v).join('، ')))return;const r=await api('zeroTank',{tank:z.tank,readings:z.r,fillAfter:z.fillAfter,pend:z.pendBefore?pendOf(z.tank):0});if(!r.ok)return say(r.error);S.z=null;S.zmsg=r.zero;await refresh(true);scrollTo(0,0);},
+ async voidZero(id){if(!await ask('إلغاء هالتصفير؟'))return;const r=await api('voidZero',{id});if(!r.ok)return say(r.error);S.zmsg=null;await refresh();},
+ async saveLevels(){if(!await ask('حفظ الرصيد الفعلي للخزانات يلي عبّيتها؟'))return;const r=await api('setTanks',{levels:S.levels});if(!r.ok)return say(r.error);S.levels={};await refresh();flash='انحفظ الرصيد ✓';},
+ async company(){const r=await api('company',{date:S.cdate});if(!r.ok)return say(r.error);S.msgs=r;},
+ async setBoss(){const r=await api('setBoss',{password:val('bosspass')});if(!r.ok)return say(r.error);await refresh();flash='انحفظت كلمة سر المدير ✓';},
  addMeter(){S.edit.meters.push({id:'M'+uid(),name:'عداد جديد',fuel:'b95'});},
  async delMeter(i){if(await ask('حذف العداد؟'))S.edit.meters.splice(+i,1);},
  async saveCfg(){const c=clone(S.edit);const n=o=>{for(const k in o)if(o[k]&&typeof o[k]==='object')n(o[k]);else o[k]=num(o[k]);};n(c.prices);c.rate=num(c.rate);c.tip=num(c.tip);
@@ -317,6 +416,12 @@ const A={
 };
 document.addEventListener('click',async e=>{const t=e.target.closest('[data-tab]');if(t){tab=t.dataset.tab;scrollTo(0,0);render();return;}
  const b=e.target.closest('[data-act]');if(!b||document.body.classList.contains('busy'))return;await A[b.dataset.act](b.dataset.a);save();render();});
+function bookRow(name){let b=S.draft.book.find(x=>x.name===name);if(!b)S.draft.book.push(b={name,plbp:'',pusd:'',nlbp:'',nusd:'',full:''});return b;}
+document.addEventListener('input',e=>{const n=e.target.dataset.bk;if(n!==undefined){bookRow(n)[e.target.dataset.f]=e.target.value;save();update();}});
+document.addEventListener('change',async e=>{const t=e.target;
+ if(t.dataset.zp!==undefined){S.z.pendBefore=t.checked;return;}
+ if(t.dataset.zf!==undefined){S.z.fillAfter=t.checked;return;}
+ if(t.dataset.full!==undefined){const b=bookRow(t.dataset.full);if(t.checked&&await ask('متأكد إنك قبضت كامل المبلغ '+fmt(t.dataset.v)+' ل.ل من '+b.name+'؟')){b.full=num(t.dataset.v);b.plbp=b.pusd='';}else b.full='';save();render();}});
 document.addEventListener('input',e=>{const p=e.target.dataset.p;if(!p||p==='ui.date')return;set(p,e.target.value);save();update();});
 document.addEventListener('change',e=>{const t=e.target,p=t.dataset.p;
  if(t.dataset.wm){const[i,id]=t.dataset.wm.split('|'),w=S.w[i];w.meters=t.checked?[...w.meters,id]:w.meters.filter(x=>x!==id);}
