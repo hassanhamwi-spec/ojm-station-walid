@@ -251,6 +251,9 @@ function vDebtors(){const list=debtors();
 const gas10=()=>num(S.cfg.prices.gas10)||Math.round(num(S.cfg.prices.gas)*GAS10_LITERS);
 function gasCard(){const p=gas10();if(!p||!myMeters().some(m=>m.fuel==='gas'))return '';
  return card('أسعار الغاز',`<table><tr><td>سعر الليتر</td><td>${L(Math.round(p/GAS10_LITERS))}</td></tr><tr><td>10 كيلو (17.7 ل)</td><td>${L(p)}</td></tr><tr><td>12.5 كيلو</td><td>${L(Math.round(p*1.25))}</td></tr></table>${inp('calc','الزبون بدو بمبلغ (ل.ل)')}<div class="res" id="gascalc"></div>`);}
+/* ---------- pump prices ---------- */
+function fuelCard(){const p=S.cfg.prices,list=Object.keys(FUELS).filter(f=>f!=='gas'&&num(p.tank[f])&&myMeters().some(m=>m.fuel===f));
+ return list.length?card('أسعار المحروقات',`<table><tr><th></th><th>الليتر</th><th>التنكة (20 ل)</th></tr>${list.map(f=>`<tr><td>${FUELS[f]}</td><td>${L(Math.round(literPrice(p,f)))}</td><td>${L(num(p.tank[f]))}</td></tr>`).join('')}</table>`):'';}
 /* ---------- company messages ---------- */
 function mCompany(){if(!S.cdate)S.cdate=daysAgo(1);const r=S.msgs&&S.msgs.date===S.cdate?S.msgs:null;
  return card('رسائل الشركة',`<label class="f"><span>تاريخ الورديات</span><input type="date" data-p="cdate" value="${esc(S.cdate)}"></label>${btn('company','جهّز الرسائل','wide pri')}`)+
@@ -271,7 +274,7 @@ function prices(ai){const p=S.draft.accounts[ai].p,dif=JSON.stringify(p)!==JSON.
  return `<details><summary>الأسعار المستعملة${S.draft.accounts.length>1?' بهالحساب':''}</summary><table>${t.map(x=>`<tr><td>${x[0]}</td><td>${L(x[1])}</td></tr>`).join('')}</table>${dif?btn('usePrices','خد الأسعار الحالية','wide',ai):''}</details>`;}
 function vMeters(){const d=S.draft;
  return d.accounts.map((a,i)=>card(d.accounts.length>1?(i?'الحساب الثاني (بعد تغيّر السعر)':'الحساب الأول (قبل تغيّر السعر)'):'العدادات',meterCard(i)+prices(i))).join('')+
- (d.accounts.length<2?btn('acc2','⚡ تغيّر السعر؟ افتح حساب ثاني','wide'):btn('delAcc2','إلغاء الحساب الثاني','wide red'))+gasCard();}
+ (d.accounts.length<2?btn('acc2','⚡ تغيّر السعر؟ افتح حساب ثاني','wide'):btn('delAcc2','إلغاء الحساب الثاني','wide red'))+fuelCard()+gasCard();}
 function vPay(){const d=S.draft;
  return (!S.me||S.me.oil||d.oil.length?lines('oil','زيوت (مبيع)',b=>`<div class="row2">${txt(b+'.type','النوع')}${inp(b+'.count','العدد')}</div><div class="row2">${inp(b+'.lbp','سعر الحبة ليرة')}${inp(b+'.usd','سعر الحبة دولار')}</div>`,'+ زيت'):'')+
  (!S.me||S.me.wash||Object.values(d.wash).some(filled)?card('مغسل السيارات',`${inp('draft.wash.count','عدد السيارات')}<div class="row2">${inp('draft.wash.lbp','المبلغ ليرة')}${inp('draft.wash.usd','المبلغ دولار')}</div>`):'')+
