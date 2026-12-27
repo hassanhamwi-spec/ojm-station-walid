@@ -40,7 +40,7 @@ a.open{display:block;text-align:center;background:var(--pri);color:#fff;border-r
 body.busy::after{content:'لحظة…';position:fixed;top:8px;left:8px;background:var(--card);color:var(--tx);border:1px solid var(--ln);border-radius:9px;padding:4px 12px;z-index:20}
 body.busy button{opacity:.6}
 .sum{margin-top:8px;font-size:14px}.sum.tot{border-top:1px solid var(--ln);padding-top:8px;font-weight:600}
-nav button{font-size:12px!important}th{font-size:12px;color:var(--mu);text-align:start;font-weight:400}.tk td+td{text-align:center}pre{font:inherit;white-space:pre-wrap;background:var(--bg);border:1px solid var(--ln);border-radius:9px;padding:10px;user-select:all}.hist{display:flex;justify-content:space-between;align-items:center;padding:4px 0}
+nav button{font-size:12px!important}th{font-size:12px;color:var(--mu);text-align:start;font-weight:400}.tk td+td,.tk th+th{text-align:center}pre{font:inherit;white-space:pre-wrap;background:var(--bg);border:1px solid var(--ln);border-radius:9px;padding:10px;user-select:all}.hist{display:flex;justify-content:space-between;align-items:center;padding:4px 0}
 </style></head><body>
 <header>⛽ OJM ستيشن وليد — جرد وردية</header><main id="main"></main>
 <div id="dock"><div id="errs" class="alert" hidden></div><div id="bar" hidden></div><nav id="nav"></nav></div>
@@ -253,7 +253,7 @@ function gasCard(){const p=gas10();if(!p||!myMeters().some(m=>m.fuel==='gas'))re
  return card('أسعار الغاز',`<table><tr><td>سعر الليتر</td><td>${L(Math.round(p/GAS10_LITERS))}</td></tr><tr><td>10 كيلو (17.7 ل)</td><td>${L(p)}</td></tr><tr><td>12.5 كيلو</td><td>${L(Math.round(p*1.25))}</td></tr></table>${inp('calc','الزبون بدو بمبلغ (ل.ل)')}<div class="res" id="gascalc"></div>`);}
 /* ---------- pump prices ---------- */
 function fuelCard(){const p=S.cfg.prices,list=Object.keys(FUELS).filter(f=>f!=='gas'&&num(p.tank[f])&&myMeters().some(m=>m.fuel===f));
- return list.length?card('أسعار المحروقات',`<table><tr><th></th><th>الليتر</th><th>التنكة (20 ل)</th></tr>${list.map(f=>`<tr><td>${FUELS[f]}</td><td>${L(Math.round(literPrice(p,f)))}</td><td>${L(num(p.tank[f]))}</td></tr>`).join('')}</table>`):'';}
+ return list.length?card('أسعار المحروقات',`<table class="tk"><tr><th></th><th>الليتر</th><th>التنكة (20 ل)</th></tr>${list.map(f=>`<tr><td>${FUELS[f]}</td><td>${L(Math.round(literPrice(p,f)))}</td><td>${L(num(p.tank[f]))}</td></tr>`).join('')}</table>`):'';}
 /* ---------- company messages ---------- */
 function mCompany(){if(!S.cdate)S.cdate=daysAgo(1);const r=S.msgs&&S.msgs.date===S.cdate?S.msgs:null;
  return card('رسائل الشركة',`<label class="f"><span>تاريخ الورديات</span><input type="date" data-p="cdate" value="${esc(S.cdate)}"></label>${btn('company','جهّز الرسائل','wide pri')}`)+
