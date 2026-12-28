@@ -497,6 +497,15 @@ const A={
 document.addEventListener('click',async e=>{const t=e.target.closest('[data-tab]');if(t){tab=t.dataset.tab;scrollTo(0,0);render();return;}
  const b=e.target.closest('[data-act]');if(!b||document.body.classList.contains('busy'))return;await A[b.dataset.act](b.dataset.a);save();render();});
 function bookRow(name){let b=S.draft.book.find(x=>x.name===name);if(!b)S.draft.book.push(b={name,plbp:'',pusd:'',nlbp:'',nusd:'',full:''});return b;}
+/* thousands commas in every amount box; num() drops them again when calculating */
+const NUMS='input[inputmode="decimal"]';
+function group(v){const m=/^(\s*-?)([0-9٠-٩۰-۹,]*)((?:[.٫][0-9٠-٩۰-۹]*)?\s*)$/.exec(String(v));return m?m[1]+m[2].replace(/,/g,'').replace(/\B(?=(.{3})+$)/g,',')+m[3]:v;}
+function commas(el){const v=el.value,n=group(v);if(n===v)return;
+ const at=el===document.activeElement?v.slice(0,el.selectionStart).replace(/,/g,'').length:-1;el.value=n;
+ if(at<0)return;let i=0,seen=0;while(i<n.length&&seen<at){if(n[i]!==',')seen++;i++;}try{el.setSelectionRange(i,i);}catch(_){}}
+const commasAll=()=>document.querySelectorAll(NUMS).forEach(commas);
+document.addEventListener('input',e=>{if(e.target.matches&&e.target.matches(NUMS))commas(e.target);},true);
+new MutationObserver(commasAll).observe(document.body,{childList:true,subtree:true});
 document.addEventListener('input',e=>{const n=e.target.dataset.bk;if(n!==undefined){bookRow(n)[e.target.dataset.f]=e.target.value;save();update();}});
 document.addEventListener('change',async e=>{const t=e.target;
  if(t.dataset.zp!==undefined){S.z.pendBefore=t.checked;return;}
