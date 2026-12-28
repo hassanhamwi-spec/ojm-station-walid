@@ -103,7 +103,9 @@ function compute(sh){
  for(const d of sh.debts||[])r.debts+=money(d,sh.rate);
  for(const e of sh.expenses||[])r.expenses+=money(e,sh.rate);
  for(const t of sh.tips||[]){const v=tipValue(t.liters,sh.tipRate),f=t.fuel||(TANK[t.tank]||{}).fuel;r.tips+=v;r.tipBy[f==='b98'?'b95':f]+=v;}
- r.cashLbp=R(num(sh.cashLbp))+r.accounts.reduce((n,A)=>n+A.cashLbp,0);r.cashUsd=num(sh.cashUsd)+r.accounts.reduce((n,A)=>n+A.cashUsd,0);r.cashUsdLbp=R(r.cashUsd*num(sh.rate));
+ r.cashLbp=R(num(sh.cashLbp))+r.accounts.reduce((n,A)=>n+A.cashLbp,0);r.cashUsd=num(sh.cashUsd)+r.accounts.reduce((n,A)=>n+A.cashUsd,0);
+ /* a closed account keeps the dollar rate of the moment it was closed */
+ r.cashUsdLbp=R(num(sh.cashUsd)*num(sh.rate))+r.accounts.reduce((n,A,i)=>n+R(A.cashUsd*(num(sh.accounts[i].rate)||num(sh.rate))),0);
  if((r.cashUsd||[...(sh.oil||[]),...(sh.debts||[]),...(sh.expenses||[]),...(sh.oldDebts||[]),...(sh.company||[]),...(sh.cards||[]),w].some(x=>num(x.usd)))&&!num(sh.rate))r.errors.push('سعر صرف الدولار غير محدد');
  const neg=(l,keys)=>(l||[]).some(x=>keys.some(k=>num(x[k])<0));
  if(num(sh.cashLbp)<0||num(sh.cashUsd)<0||(sh.accounts||[]).some(a=>num(a.cashLbp)<0||num(a.cashUsd)<0)||neg(sh.debts,['lbp','usd'])||neg(sh.oldDebts,['lbp','usd'])||neg(sh.expenses,['lbp','usd'])||neg(sh.oil,['lbp','usd','count'])||neg([w],['lbp','usd','count'])||neg(sh.tips,['liters'])||neg(sh.company,['lbp','usd'])||neg(sh.cards,['lbp','usd'])||(sh.accounts||[]).some(a=>['coupons','buys'].some(k=>neg(a[k],['count','liters']))))r.errors.push('في رقم بالسالب');
@@ -112,6 +114,12 @@ function compute(sh){
  r.diff=r.delivered-r.required;
  r.status=r.diff<0?'ناقص':r.diff>0?'زايد':'مطابق';
  return r;}
+/* every price change closes an account on its own cash and coupons; oil, debts, tankers and the rest belong to the last one */
+/* the till may never be short; change of 5,000 and above stays with the worker, so it is not handed in */
+const OVER=5000;
+const isShort=d=>d<0;
+const isOver=d=>d>=OVER;
+function accountView(sh,i){const a=sh.accounts[i];if(i===sh.accounts.length-1)return compute(Object.assign({},sh,{accounts:[a]}));return compute({rate:num(a.rate)||sh.rate,meterList:sh.meterList,accounts:[a]});}
 /* remaining debt per customer, in LBP: dollars are converted at the rate of the day they were entered */
 function debtBook(shifts){const o={};const add=(d,sign,rate)=>{const v=money(d,rate);if(!v)return;const k=String(d.name||'').trim()||'بلا اسم';o[k]=(o[k]||0)+sign*v;};
  for(const sh of shifts){for(const d of sh.debts||[])add(d,1,sh.rate);for(const d of sh.oldDebts||[])add(d,-1,sh.rate);}
@@ -167,9 +175,9 @@ const daysAgo=n=>new Date(Date.now()-n*864e5).toISOString().slice(0,10);
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const L=v=>'<bdi dir="ltr">'+fmt(v)+'</bdi>';
 /* kept on the phone: the session, the unsent draft and shifts waiting for internet */
-const S={auth:null,cfg:null,me:null,last:{},mine:[],debts:[],tanks:null,zeros:[],z:null,zmsg:null,calc:'',levels:{},cdate:'',msgs:null,drafts:{},outbox:[],draft:null,edit:null,w:null};
+const S={auth:null,cfg:null,me:null,last:{},mine:[],debts:[],tanks:null,zeros:[],z:null,zmsg:null,calc:'',levels:{},cdate:'',msgs:null,drafts:{},outbox:[],stock:null,stk:null,draft:null,edit:null,w:null};
 let storageOK=true,tab='meters',flash='',needsSetup=false,dateF='all',M={users:[],shifts:[],debts:[]};
-function save(){try{localStorage.setItem(KEY,JSON.stringify({auth:S.auth,cfg:S.cfg,me:S.me,last:S.last,mine:S.mine,debts:S.debts,tanks:S.tanks,zeros:S.zeros,drafts:S.drafts,outbox:S.outbox}));}catch(e){storageOK=false;}}
+function save(){try{localStorage.setItem(KEY,JSON.stringify({auth:S.auth,cfg:S.cfg,me:S.me,last:S.last,mine:S.mine,debts:S.debts,tanks:S.tanks,zeros:S.zeros,drafts:S.drafts,outbox:S.outbox,stock:S.stock,stk:S.stk}));}catch(e){storageOK=false;}}
 function load(){try{const t=localStorage.getItem(KEY);if(t)Object.assign(S,JSON.parse(t));localStorage.setItem(KEY+'-t','1');}catch(e){storageOK=false;}pickDraft();}
 const isManager=()=>S.auth&&S.auth.role==='manager';
 function pickDraft(){S.draft=null;if(S.auth&&S.auth.role==='worker'&&S.cfg){S.draft=S.drafts[S.auth.uid]||(S.drafts[S.auth.uid]=newDraft());if(!S.draft.wash)S.draft.wash=emptyWash();if(!S.draft.tankers)S.draft.tankers=[{}];if(!S.draft.book)S.draft.book=[];}}
@@ -198,7 +206,11 @@ function knownEnd(id){for(let i=S.outbox.length-1;i>=0;i--){const v=lastEnd(S.ou
 function myMeters(){const me=S.me,d=S.draft,all=S.cfg.meters;return all.filter(m=>!me||!me.meters.length||me.meters.includes(m.id)||d.accounts.some(a=>(a.meters[m.id]||[]).some(x=>filled(x.e))));}
 function fillDraft(){const d=S.draft;if(!d||hasData(d)||d.accounts.length>1)return;d.date=today();d.rate=S.cfg.rate;d.tipRate=S.cfg.tip;
  myMeters().forEach(m=>{const k=knownEnd(m.id);if(k)d.accounts[0].meters[m.id]=[{s:String(k.end),e:''}];});}
-function startNote(id,v){const k=knownEnd(id);return k&&filled(v)&&num(v)!==num(k.end)?`<div class="note">آخر نهاية مسجّلة: ${L(k.end)} (${esc(k.who)})</div>`:'';}
+function startNote(id,x){const k=knownEnd(id);return k&&filled(x.s)&&num(x.s)!==num(k.end)&&num(x.e)!==num(k.end)?`<div class="note">آخر نهاية مسجّلة: ${L(k.end)} (${esc(k.who)})</div>`:'';}
+/* passing a meter to a colleague and taking it back */
+function handRow(ai,m,x,j,rows){if(ai!==lastAcc()||j!==rows.length-1)return startNote(m.id,x);const k=knownEnd(m.id);
+ if(filled(x.e))return startNote(m.id,x)+`<div class="mini">${btn('handOver','🔁 سلّمت هالعداد لزميلي','lnk',ai+'|'+m.id)}</div>`;
+ if(k&&(!filled(x.s)||num(x.s)!==num(k.end)))return `<div class="note">آخر نهاية: ${L(k.end)} (${esc(k.who)}) ${btn('takeOver','📥 استلمته: خدها بداية','lnk',ai+'|'+m.id)}</div>`;return '';}
 function record(){const d=expand(S.draft);d.worker=S.auth.name;d.meterList=myMeters().filter(m=>d.accounts.some(a=>(a.meters[m.id]||[]).some(x=>filled(x.e))));
  d.accounts.forEach(a=>{for(const k in a.meters)if(!d.meterList.some(m=>m.id===k))delete a.meters[k];['coupons','buys'].forEach(k=>a[k]=a[k].filter(c=>num(c.count)));});['company','cards'].forEach(k=>d[k]=d[k].filter(c=>num(c.lbp)||num(c.usd)));return d;}
 const live=()=>compute(Object.assign(expand(S.draft),{meterList:myMeters()}));
@@ -211,8 +223,8 @@ function meterCard(ai){const d=S.draft,a=d.accounts[ai];
  return myMeters().map(m=>{const rows=a.meters[m.id]||[{s:'',e:''}];
   return `<div class="meter ${m.fuel}"><div class="mh"><b>${esc(m.name)}</b><span class="tag">${FUELS[m.fuel]}</span></div>`+
   rows.map((x,j)=>{const base=`draft.accounts.${ai}.meters.${m.id}.${j}`;
-   return `<div class="row3"><label class="f"><span>بداية${rows.length>1?' '+(j+1):''}</span><input inputmode="decimal" data-p="${base}.s" value="${esc(x.s)}"></label><label class="f"><span>نهاية</span><input inputmode="decimal" data-p="${base}.e" value="${esc(x.e)}"></label><div class="res" data-c="m.${ai}.${m.id}.${j}"></div></div>${ai===0&&j===0?startNote(m.id,x.s):''}`}).join('')+
-  `<div class="mini">${btn('addHand','+ تسليم تاني','lnk',ai+'|'+m.id)}${rows.length>1?btn('delHand','حذف آخر تسليم','lnk red',ai+'|'+m.id):''}</div></div>`}).join('');}
+   return `<div class="row3"><label class="f"><span>بداية${rows.length>1?' '+(j+1):''}</span><input inputmode="decimal" data-p="${base}.s" value="${esc(x.s)}"></label><label class="f"><span>نهاية</span><input inputmode="decimal" data-p="${base}.e" value="${esc(x.e)}"></label><div class="res" data-c="m.${ai}.${m.id}.${j}"></div></div>${handRow(ai,m,x,j,rows)}`}).join('')+
+  `<div class="mini">${btn('addHand','+ تسليم تاني (رجع لي العداد)','lnk',ai+'|'+m.id)}${rows.length>1?btn('delHand','حذف آخر تسليم','lnk red',ai+'|'+m.id):''}</div></div>`}).join('');}
 
 /* ---------- tanks ---------- */
 const wa=(phone,text)=>'https://wa.me/'+(phone||'')+'?text='+encodeURIComponent(text);
@@ -271,21 +283,27 @@ function header(){const d=S.draft,n=S.outbox.filter(o=>o.uid===S.auth.uid);
  (n.length?card('⏳ ورديات ناطرة الإرسال',n.map(o=>`<div class="hist"><span>${esc(o.shift.date)}${o.error?' — <span class="bad">'+esc(o.error)+'</span>':' — ناطرة إنترنت'}</span>${o.error?btn('reopen','رجّعها للتعديل','lnk',o.shift.id):''}</div>`).join('')+btn('flush','إرسال هلق','wide pri')):'');}
 const stale=()=>JSON.stringify(S.draft.accounts[S.draft.accounts.length-1].p)!==JSON.stringify(S.cfg.prices);
 function priceAlert(){if(!stale())return '';const n=S.draft.accounts.length;
- return `<div class="alert">⚠️ <b>التسعيرة تغيّرت.</b> ورديتك بعدها على السعر القديم.${n<2?' إذا كنت عم تبيع، اكتب قراءة النهاية لحظة التغيير بكل عداد، وبعدين:':''}</div>`+
- (n<2?btn('acc2','⚡ بلّش احسب عالسعر الجديد من هلق','wide')+btn('usePrices','ما كنت بعت شي قبل التغيير','wide',0):btn('usePrices','خد السعر الجديد للحساب الثاني','wide',1));}
+ return `<div class="alert">⚠️ <b>التسعيرة تغيّرت.</b> حسابك بعده على السعر القديم. إذا كنت عم تبيع: بتبويب «العدادات» اكتب قراءة النهاية لحظة التغيير وسكّر الحساب بالكاش.</div>`+btn('usePrices','ما كنت بعت شي قبل التغيير','wide',n-1);}
 const pushSwitch=()=>api('priceSwitch',{shift:record()});
-const coveredText=()=>{const d=S.draft,rec=record(),A=compute(Object.assign({},rec,{accounts:[rec.accounts[0]]})).accounts[0],c=A.cashLbp+Math.round(A.cashUsd*num(d.rate))+A.coupons+A.buys,x=c-A.meters;
- return `المطلوب قبل التغيير <b>${L(A.meters)}</b><br>المغطّى (كاش + بونات) <b>${L(c)}</b><br><span class="${x<0?'bad':x>0?'warn':'good'}">${x<0?'ناقص':x>0?'زايد':'مطابق'} <b>${L(x)}</b></span>`;};
-function switchBox(i){if(i||S.draft.accounts.length<2)return '';
- return `<h2>الكاش يلي معك قبل تغيّر السعر</h2><div class="row2">${inp('draft.accounts.0.cashLbp','الكاش ليرة')}${inp('draft.accounts.0.cashUsd','الكاش دولار')}</div><p class="hint">البونات ضيفها من تبويب «البونات» بالحساب الأول. الزيت والديون والفيزا بينحسبوا بمجموع الوردية.</p><p id="sw0">${coveredText()}</p>${btn('sendSwitch','📤 ابعت الحساب الأول للمدير','wide')}`;}
+/* the current account as it would be closed now: its meters against its own cash and coupons */
+const lastAcc=()=>S.draft.accounts.length-1;
+const closingView=()=>{const d=S.draft,rec=record(),a=rec.accounts[rec.accounts.length-1];return compute({rate:d.rate,meterList:rec.meterList,accounts:[Object.assign({},a,{cashLbp:d.cashLbp,cashUsd:d.cashUsd})]});};
+const mine=()=>{const rec=record();return accountView(rec,rec.accounts.length-1);};
+const tone=v=>v<0?'bad':v>0?'warn':'good';
+const coveredText=()=>{const r=closingView();return `المطلوب عالسعر القديم <b>${L(r.required)}</b><br>معك (كاش + بونات) <b>${L(r.delivered)}</b><br><span class="${tone(r.diff)}">${r.status} <b>${L(r.diff)}</b></span>${isShort(r.diff)||isOver(r.diff)?`<br><small>${shortText(r.diff)}</small>`:''}`;};
+function closeBox(){if(!stale())return btn('closeAcc','⚡ تغيّر السعر؟','wide');
+ return card('🔒 تسكير الحساب عالسعر القديم',`<div class="row2">${inp('draft.cashLbp','الكاش ليرة')}${inp('draft.cashUsd','الكاش دولار')}</div><p class="hint">إذا معك بونات من قبل التغيير، ضيفها من تبويب «البونات» قبل ما تسكّر. الزيت والصهاريج والديون بتضل لآخر حساب.</p><p id="sw0">${coveredText()}</p>${btn('closeAcc','🔒 سكّر الحساب وابعته للمدير','wide pri')}`);}
+const accTable=(r,meters)=>`<table>${[['المطلوب',r.required],['كاش ليرة',r.cashLbp],['كاش دولار ('+fmt(r.cashUsd)+'$)',r.cashUsdLbp],['بونات تعبئة',r.coupons],['بونات مشتراة',r.buys],['الفرق ('+r.status+')',r.diff]].map(x=>`<tr><td>${x[0]}</td><td>${L(x[1])}</td></tr>`).join('')}</table>${meters}`;
+function closedCards(){const d=S.draft;if(d.accounts.length<2)return '';const rec=record();
+ return card('حسابات مسكّرة',rec.accounts.slice(0,-1).map((a,i)=>{const r=accountView(rec,i),m=rec.meterList.flatMap(x=>((a.meters||{})[x.id]||[]).filter(h=>filled(h.e)).map(h=>`<div class="hist"><span>${esc(x.name)}: ${esc(h.s)} ← ${esc(h.e)}</span></div>`)).join('');
+  return `<details class="item acc"><summary>✔ الحساب ${i+1} — تسكّر ${hm(a.at)} — <span class="${tone(r.diff)}">${r.status} ${L(r.diff)}</span></summary>${accTable(r,m)}</details>`;}).join('')+btn('reopenAcc','إلغاء آخر تسكير (إذا غلطت)','lnk red'));}
 function prices(ai){const p=S.draft.accounts[ai].p,dif=JSON.stringify(p)!==JSON.stringify(S.cfg.prices);
  const t=[['تنكة بنزين 95',p.tank.b95],['تنكة مازوت',p.tank.diesel],['ليتر الغاز',Math.round(literPrice(p,'gas'))],['خصم الدرك بنزين',p.disc.darak.b95],['خصم الجيش / الأمن العام',p.disc.army.b95],['إضافي شراء بنزين',p.extra.b95],['خصم الدرك مازوت',p.disc.darak.diesel],['خصم الجيش مازوت',p.disc.army.diesel],['إضافي شراء مازوت',p.extra.diesel]];
  return `<details><summary>الأسعار المستعملة${S.draft.accounts.length>1?' بهالحساب':''}</summary><table>${t.map(x=>`<tr><td>${x[0]}</td><td>${L(x[1])}</td></tr>`).join('')}</table>${dif?btn('usePrices','خد الأسعار الحالية','wide',ai):''}</details>`;}
-function vMeters(){const d=S.draft;
- return priceAlert()+d.accounts.map((a,i)=>card(d.accounts.length>1?(i?'الحساب الثاني (بعد تغيّر السعر)':'الحساب الأول (قبل تغيّر السعر)'):'العدادات',meterCard(i)+switchBox(i)+prices(i))).join('')+
- (d.accounts.length<2?(stale()?'':btn('acc2','⚡ تغيّر السعر؟ افتح حساب ثاني','wide')):btn('delAcc2','إلغاء الحساب الثاني','wide red'))+fuelCard()+gasCard();}
+function vMeters(){const d=S.draft,n=lastAcc();
+ return priceAlert()+closedCards()+card(n?'الحساب '+(n+1)+' (الحالي)':'العدادات',meterCard(n)+prices(n))+closeBox()+fuelCard()+gasCard();}
 function vPay(){const d=S.draft;
- return (!S.me||S.me.oil||d.oil.length?lines('oil','زيوت (مبيع)',b=>`<div class="row2">${txt(b+'.type','النوع')}${inp(b+'.count','العدد')}</div><div class="row2">${inp(b+'.lbp','سعر الحبة ليرة')}${inp(b+'.usd','سعر الحبة دولار')}</div>`,'+ زيت'):'')+
+ return (!S.me||S.me.oil||d.oil.length?lines('oil','زيوت (مبيع)',oilRow,'+ زيت'):'')+
  (!S.me||S.me.wash||Object.values(d.wash).some(filled)?card('مغسل السيارات',`${inp('draft.wash.count','عدد السيارات')}<div class="row2">${inp('draft.wash.lbp','المبلغ ليرة')}${inp('draft.wash.usd','المبلغ دولار')}</div>`):'')+
  card('إكرامية الصهاريج — كم ليتر نزل بكل خزان',d.tankers.map((tk,i)=>`<div class="item">${d.tankers.length>1?`<div class="mh"><b>صهريج ${i+1}</b>${btn('delRow','✕','x','draft.tankers.'+i)}</div>`:''}<div class="row3">${TANKS.slice(0,3).map(t=>inp(`draft.tankers.${i}.${t.id}`,t.name)).join('')}</div><div class="row3">${TANKS.slice(3).map(t=>inp(`draft.tankers.${i}.${t.id}`,t.name)).join('')}</div></div>`).join('')+
  d.tips.map((t,i)=>`<div class="hist"><span>${(TANK[t.tank]||{}).name||FUELS[t.fuel]}: ${L(num(t.liters))} ل</span>${btn('delRow','✕','x','draft.tips.'+i)}</div>`).join('')+
@@ -302,12 +320,21 @@ function amountList(key,via){const list=S.draft[key];
  return list.map((c,j)=>{const b=`draft.${key}.${j}`;if(via&&cardKey(c)!==via)return '';
   return `<div class="item"><div class="mh"><b>${via?'بون '+CARDS[via]:'بون شركة'}</b>${btn('delRow','✕','x',b)}</div>${via?'':txt(b+'.name','اسم الزبون (اختياري)')}${both(b)}<div class="res" data-c="${key}.${j}"></div></div>`}).join('');}
 function vCoupons(){const d=S.draft;
- const acc=(kind,title)=>d.accounts.map((a,i)=>card(title+(d.accounts.length>1?' — حساب '+(i+1):''),couponList(i,kind)+couponAdd(i,kind))).join('');
+ const acc=(kind,title)=>{const i=lastAcc();return card(title+(i?' — حساب '+(i+1):''),couponList(i,kind)+couponAdd(i,kind));};
  return acc('coupons','بونات التعبئة')+card('بونات الشركة (زباين دافعين سلف)',amountList('company')+`<div class="adds">${btn('addCo','+ بون شركة')}</div><div class="sum" id="sum-company"></div>`)+
  card('بونات مونتي باي (فيزا / ويش ماني)',amountList('cards','monty')+`<div class="adds">${btn('addCard','+ مبلغ مونتي باي','','monty')}</div><div class="sum" id="sum-monty"></div>`)+
  card('بونات OJM',amountList('cards','ojm')+`<div class="adds">${btn('addCard','+ مبلغ OJM','','ojm')}</div><div class="sum" id="sum-ojm"></div><div class="sum tot" id="sum-both"></div>`)+acc('buys','بونات مشتراة (دفعتها من الصندوق)');}
 function lines(key,title,fields,addLabel){const d=S.draft;
  return card(title,d[key].map((x,j)=>{const b=`draft.${key}.${j}`;return `<div class="item"><div class="mh"><span>#${j+1}</span>${btn('delRow','✕','x',b)}</div>${fields(b)}<div class="res" data-c="${key}.${j}"></div></div>`}).join('')+btn('addLine',addLabel,'wide',key));}
+/* oils are picked from the management list; the price is copied into the row when it is picked */
+const oils=()=>(S.cfg&&S.cfg.oils)||[];
+const oilPrice=o=>[num(o.lbp)?L(num(o.lbp))+' ل.ل':'',num(o.usd)?fmt(num(o.usd))+'$':''].filter(Boolean).join(' + ')||'بلا سعر';
+function oilRow(b){const x=get(b)||{},l=oils();
+ if(!l.length||(x.type&&!x.pick))return `<div class="row2">${txt(b+'.type','النوع')}${inp(b+'.count','العدد')}</div><div class="row2">${inp(b+'.lbp','سعر الحبة ليرة')}${inp(b+'.usd','سعر الحبة دولار')}</div>`;
+ const opts=[['','— اختار الزيت —'],...l.filter(o=>o.on!==false).map(o=>[o.id,esc(o.name)])];if(x.pick&&!l.some(o=>o.id===x.pick&&o.on!==false))opts.push([x.pick,esc(x.type)]);
+ return `<div class="row2">${sel(b+'.pick','نوع الزيت',opts)}${inp(b+'.count','كم حبة بعت')}</div>${x.pick?`<p class="hint">سعر الحبة: <b>${oilPrice(x)}</b></p>`:''}`;}
+/* only ticked types show in the sellers' drop-down */
+const onBox=(w,i,o)=>`<div class="chips"><label><input type="checkbox" data-on="${w}|${i}" ${o.on!==false?'checked':''}> بيطلع بالقائمة</label></div>`;
 const both=b=>`<div class="row2">${inp(b+'.lbp','ليرة')}${inp(b+'.usd','دولار')}</div>`;
 const usdNote=v=>v?' (منها '+fmt(v)+'$)':'';
 function breakdown(r){const row=(n,v,c='')=>`<tr class="${c}"><td>${n}</td><td>${L(v)}</td></tr>`;
@@ -315,21 +342,24 @@ function breakdown(r){const row=(n,v,c='')=>`<tr class="${c}"><td>${n}</td><td>$
  ${row('كاش ليرة',r.cashLbp)}${row('كاش دولار ('+fmt(r.cashUsd)+'$)',r.cashUsdLbp)}${row('بونات تعبئة',r.coupons)}${row('بونات الشركة (سلف)'+usdNote(r.usd.company),r.company)}${row('مونتي باي'+usdNote(r.usd.monty),r.monty)}${row('OJM'+usdNote(r.usd.ojm),r.ojm)}${row('بونات مشتراة',r.buys)}${row('ديون غير مسددة',r.debts)}${row('مصاريف',r.expenses)}${row('إكرامية صهاريج',r.tips)}${row('المسلَّم',r.delivered,'tot')}${row('الفرق ('+r.status+')',r.diff,'tot '+(r.diff<0?'bad':r.diff>0?'warn':'good'))}</table>`;}
 
 const d2=()=>S.draft.accounts.length>1;
+const shortText=v=>v<0?'ناقص معك '+fmt(-v)+' ل.ل. ما بيصير يكون في نقص. حطّ المبلغ، أو إذا دين سجّله باسم الزبون.':'زايد معك '+fmt(v)+' ل.ل. من '+fmt(OVER)+' وطالع خدها معك وعدّل رقم الكاش.';
 function vCash(){
- return priceAlert()+card('الصندوق',`<div class="row2">${inp('draft.cashLbp',d2()?'كاش ليرة (بعد التغيير)':'الكاش ليرة')}${inp('draft.cashUsd',d2()?'كاش دولار (بعد التغيير)':'الكاش دولار')}</div>`)+card('الحساب','<div id="bd"></div>')+btn('send','✓ خلصت — ابعت الوردية للإدارة','wide pri')+
+ return priceAlert()+card('الصندوق',`<div class="row2">${inp('draft.cashLbp',d2()?'كاش ليرة (الحساب الحالي)':'الكاش ليرة')}${inp('draft.cashUsd',d2()?'كاش دولار (الحساب الحالي)':'الكاش دولار')}</div>`)+card('الحساب','<div id="bd"></div>')+btn('send','✓ خلصت — ابعت الوردية للإدارة','wide pri')+
  (S.mine.length?card('آخر وردياتك المبعوتة',S.mine.slice().reverse().map(s=>`<div class="hist"><span>${esc(s.date)} — ${s.status} ${L(s.diff)}</span></div>`).join('')):'');}
 /* ---------- manager ---------- */
 const hm=t=>{const d=new Date(t);return isNaN(d)?'':d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Beirut'});};
 function mSwitches(){const list=(M.switches||[]).filter(x=>dateF==='all'||x.date===dateF);if(!list.length)return '';
  const line=(c,tag)=>`<tr><td>${tag} ${esc((ENT[c.ent]||{}).n)} — ${esc(FUELS[c.fuel])} ${esc(c.liters)} ل</td><td>× ${esc(c.count)}</td></tr>`;
- return card('⚡ تغيير السعر (الحساب الأول)',list.map(x=>`<details class="item swi"><summary><b>${esc(x.worker)}</b> — ${esc(x.date)} — كبس الساعة ${hm(x.at)} — <span class="${x.diff<0?'bad':x.diff>0?'warn':'good'}">${x.diff<0?'ناقص':x.diff>0?'زايد':'مطابق'} ${L(x.diff)}</span></summary><table><tr><td>المطلوب قبل التغيير</td><td>${L(x.required)}</td></tr><tr><td>كاش ليرة</td><td>${L(x.cashLbp)}</td></tr><tr><td>كاش دولار</td><td>${L(x.cashUsd)}</td></tr><tr><td>قيمة بونات التعبئة</td><td>${L(x.coupons)}</td></tr><tr><td>قيمة البونات المشتراة</td><td>${L(x.buys)}</td></tr>${(x.lines||[]).map(c=>line(c,'بون')).join('')}${(x.bought||[]).map(c=>line(c,'شراء')).join('')}</table></details>`).join(''));}
+ return card('⚡ حسابات مسكّرة (تغيير السعر)',list.map(x=>`<details class="item swi"><summary><b>${esc(x.worker)}</b> — حساب ${x.n} — ${esc(x.date)} — كبس الساعة ${hm(x.at)} — <span class="${x.diff<0?'bad':x.diff>0?'warn':'good'}">${x.diff<0?'ناقص':x.diff>0?'زايد':'مطابق'} ${L(x.diff)}</span></summary><table><tr><td>المطلوب</td><td>${L(x.required)}</td></tr><tr><td>كاش ليرة</td><td>${L(x.cashLbp)}</td></tr><tr><td>كاش دولار</td><td>${L(x.cashUsd)}</td></tr><tr><td>قيمة بونات التعبئة</td><td>${L(x.coupons)}</td></tr><tr><td>قيمة البونات المشتراة</td><td>${L(x.buys)}</td></tr>${(x.lines||[]).map(c=>line(c,'بون')).join('')}${(x.bought||[]).map(c=>line(c,'شراء')).join('')}</table></details>`).join(''));}
+function mReadings(){const l=M.last||{},rows=S.cfg.meters.filter(m=>l[m.id]);if(!rows.length)return '';
+ return `<details class="item card rd" open><summary><b>🔢 آخر قراءات العدادات</b></summary><table>${rows.map(m=>{const k=l[m.id];return `<tr><td>${esc(m.name)}</td><td><b>${L(k.end)}</b></td><td><small>${esc(k.who)} — ${esc(String(k.date).slice(5))}${k.at?' '+hm(k.at):''}</small></td></tr>`;}).join('')}</table></details>`;}
 function mShifts(){const all=M.shifts,dates=[...new Set(all.map(x=>x.date))].sort().reverse();if(dateF!=='all'&&!dates.includes(dateF))dateF='all';
  const list=(dateF==='all'?all:all.filter(x=>x.date===dateF)).slice().reverse();
  let h=card('',`<div class="mini">${btn('refresh','🔄 تحديث','lnk')}${btn('logout','خروج','lnk red')}</div>${sel('ui.date','اليوم',[['all','آخر 60 يوم'],...dates.map(d=>[d,d])],dateF)}`);
- h+=mSwitches();if(!list.length)return h+card('','<p class="hint">ما في ورديات بعد.</p>');
+ h+=mReadings()+mSwitches();if(!list.length)return h+card('','<p class="hint">ما في ورديات بعد.</p>');
  const T={required:0,delivered:0,diff:0,meters:0,cashLbp:0,cashUsd:0,coupons:0,company:0,monty:0,ojm:0,buys:0,buyExtra:0,debts:0,oldDebt:0,expenses:0,oil:0,wash:0,cars:0,tips:0},tips={b95:0,diesel:0,gas:0},liters={},usd={company:0,monty:0,ojm:0};
  const cards=list.map(sh=>{const r=compute(sh),w=auditShift(sh,S.cfg).concat(r.errors);for(const k in T)T[k]+=r[k];for(const f in tips)tips[f]+=r.tipBy[f];for(const k in usd)usd[k]+=r.usd[k];for(const f in r.liters)liters[f]=(liters[f]||0)+r.liters[f];
-  return `<details class="item"><summary><b>${esc(sh.worker)}</b> — ${esc(sh.date)} — <span class="${r.diff<0?'bad':r.diff>0?'warn':'good'}">${r.status} ${L(r.diff)}</span>${w.length?' ⚠️':''}</summary>${w.length?`<div class="alert">${w.map(esc).join('<br>')}</div>`:''}${breakdown(r)}<p class="hint">مجموع الشراء الإضافي: ${L(r.buyExtra)}</p>${btn('void','إلغاء هالوردية','lnk red',esc(sh.id))}</details>`}).join('');
+  return `<details class="item"><summary><b>${esc(sh.worker)}</b> — ${esc(sh.date)} — <span class="${r.diff<0?'bad':r.diff>0?'warn':'good'}">${r.status} ${L(r.diff)}</span>${w.length?' ⚠️':''}</summary>${w.length?`<div class="alert">${w.map(esc).join('<br>')}</div>`:''}${sh.accounts.length>1?sh.accounts.map((a,i)=>{const v=accountView(sh,i),last=i===sh.accounts.length-1;return `<h2>الحساب ${i+1}${last?' (الأخير)':' — تسكّر '+hm(a.at)}</h2>${last?breakdown(v):accTable(v,'')}`;}).join('')+'<h2>مجموع الوردية</h2>':''}${breakdown(r)}<p class="hint">مجموع الشراء الإضافي: ${L(r.buyExtra)}</p>${btn('void','إلغاء هالوردية','lnk red',esc(sh.id))}</details>`}).join('');
  const gaps=meterGaps(all);
  const rows=[['المطلوب',T.required],['المسلَّم',T.delivered],['الفرق',T.diff],['مبيع العدادات',T.meters],['كاش ليرة',T.cashLbp],['كاش دولار',T.cashUsd],['بونات تعبئة',T.coupons],['بونات الشركة (سلف)'+usdNote(usd.company),T.company],['مونتي باي'+usdNote(usd.monty),T.monty],['OJM'+usdNote(usd.ojm),T.ojm],['مونتي باي + OJM'+usdNote(usd.monty+usd.ojm),T.monty+T.ojm],['بونات مشتراة',T.buys],['مجموع الشراء الإضافي',T.buyExtra],['ديون',T.debts],['دين مقبوض',T.oldDebt],['مصاريف',T.expenses],['زيوت',T.oil],['مغسل السيارات',T.wash],['عدد السيارات المغسولة',T.cars],['إكرامية بنزين',tips.b95],['إكرامية مازوت',tips.diesel],['إكرامية غاز',tips.gas],...Object.entries(liters).map(([f,v])=>['ليترات '+FUELS[f],v])];
  return h+(gaps.length?card('⚠️ العدادات ما بتتطابق',`<div class="alert">${gaps.slice(-10).map(esc).join('<br>')}</div>`):'')+card('الورديات',cards)+card('المجموع',`<table>${rows.map(([a,b])=>`<tr><td>${a}</td><td>${L(b)}</td></tr>`).join('')}</table>`);}
@@ -341,20 +371,29 @@ function mPrices(){const e='edit',p='edit.prices',c=S.edit;if(!c)return card('',
  ${b98?`<div class="row2">${inp(p+'.tank.b98','تنكة بنزين 98')}${inp(p+'.extra.b98','إضافي شراء 98')}</div><div class="row2">${inp(p+'.disc.darak.b98','خصم الدرك 98')}${inp(p+'.disc.army.b98','خصم الجيش 98')}</div>`:''}
  <div class="row2">${inp(e+'.rate','سعر صرف الدولار')}${inp(e+'.tip','إكرامية كل 1000 ليتر')}</div>
  <div class="row2">${txt('edit.phones.manager','واتساب المحاسب (مع رمز البلد 961)','inputmode="tel"')}${txt('edit.phones.boss','واتساب المدير','inputmode="tel"')}</div>
+ <details><summary>الزيوت (${(c.oils||[]).length})</summary>${(c.oils||[]).map((o,i)=>`<div class="item">${onBox('edit',i,o)}${txt(`edit.oils.${i}.name`,'اسم الزيت')}<div class="row2">${inp(`edit.oils.${i}.lbp`,'سعر الحبة ليرة')}${inp(`edit.oils.${i}.usd`,'أو دولار')}</div>${btn('delOil','حذف هالنوع','lnk red',i)}</div>`).join('')}${btn('addOil','+ نوع زيت','wide')}</details>
  <details><summary>العدادات (${c.meters.length})</summary>${c.meters.map((m,i)=>`<div class="row3">${txt(`edit.meters.${i}.name`,'الاسم')}${sel(`edit.meters.${i}.fuel`,'الصنف',Object.entries(FUELS))}${sel(`edit.meters.${i}.tank`,'الخزان',[['','— بلا خزان (ما بينقص من الستوك) —']].concat(TANKS.map(t=>[t.id,t.name])),tankOf(m))}${btn('delMeter','حذف','lnk red',i)}</div>`).join('')}${btn('addMeter','+ عداد','wide')}</details>
- ${btn('saveCfg','حفظ (بيوصل لكل العمال)','wide pri')}`);}
+ ${btn('saveCfg','حفظ (بيوصل لكل العمال)','wide pri')}`)+mStock();}
 function mWorkers(){if(!S.w||!S.edit)return card('','<p class="hint">عم بحمّل…</p>');
  return card('حساب «مدير»',`<p class="hint">${M.hasBoss?'الحساب مفعّل. اكتب كلمة سر جديدة إذا بدك تغيّرها.':'بنفس صلاحيات المحاسب. اختار له كلمة سر (6 على الأقل).'}</p>${field('bosspass','كلمة سر المدير','type="password" autocomplete="new-password"')}${btn('setBoss','حفظ','wide')}`)+card('العمال',S.w.map((w,i)=>`<details class="item" ${w.id?'':'open'}><summary>${esc(w.name||'عامل جديد')}${w.active?'':' (موقوف)'}</summary><div class="row2">${txt(`w.${i}.name`,'الاسم')}${txt(`w.${i}.code`,'الكود (أرقام)','inputmode="numeric"')}</div>${txt(`w.${i}.password`,w.id?'كلمة سر جديدة (اتركها فاضية إذا ما بدك تغيّرها)':'كلمة السر (4 على الأقل)','autocomplete="off"')}
-  <p class="hint">عداداته (بلا اختيار = كلهم):</p><div class="chips">${S.edit.meters.map(m=>`<label><input type="checkbox" data-wm="${i}|${esc(m.id)}" ${w.meters.includes(m.id)?'checked':''}> ${esc(m.name)}</label>`).join('')}</div><div class="chips"><label><input type="checkbox" data-wk="${i}|oil" ${w.oil?'checked':''}> بيبيع زيت</label><label><input type="checkbox" data-wk="${i}|wash" ${w.wash?'checked':''}> مغسل سيارات</label><label><input type="checkbox" data-wk="${i}|active" ${w.active?'checked':''}> الحساب فعّال</label></div>${btn('saveWorker','حفظ','wide pri',i)}</details>`).join('')+btn('addWorker','+ عامل','wide'));}
+  <p class="hint">عداداته (بلا اختيار = كلهم):</p><div class="chips">${S.edit.meters.map(m=>`<label><input type="checkbox" data-wm="${i}|${esc(m.id)}" ${w.meters.includes(m.id)?'checked':''}> ${esc(m.name)}</label>`).join('')}</div><div class="chips"><label><input type="checkbox" data-wk="${i}|oil" ${w.oil?'checked':''}> بيبيع زيت</label><label><input type="checkbox" data-wk="${i}|wash" ${w.wash?'checked':''}> مغسل سيارات</label><label><input type="checkbox" data-wk="${i}|store" ${w.store?'checked':''}> مسؤول مخزن الزيت</label><label><input type="checkbox" data-wk="${i}|active" ${w.active?'checked':''}> الحساب فعّال</label></div>${btn('saveWorker','حفظ','wide pri',i)}</details>`).join('')+btn('addWorker','+ عامل','wide'));}
+/* ---------- oil store ---------- */
+const blank=v=>num(v)?String(num(v)):'';
+function stockDraft(){const items=(S.stock&&S.stock.items)||{};return{base:JSON.stringify(oils()),dirty:false,list:oils().map(o=>{const q=items[o.id]||{};return{id:o.id,name:o.name,on:o.on!==false,lbp:blank(o.lbp),usd:blank(o.usd),front:q.front===undefined?'':String(q.front),store:q.store===undefined?'':String(q.store)};})};}
+const stockWho=()=>S.stock&&S.stock.who?`<p class="hint">آخر حفظ: ${esc(S.stock.who)} — ${esc(String(S.stock.at).slice(0,10))} ${hm(S.stock.at)}</p>`:'';
+function vStore(){if(!S.stk||!S.stk.dirty)S.stk=stockDraft();
+ return card('🛢️ مخزن الزيت',`<p class="hint">لكل نوع: قديه على الواجهة وقديه بالمخزن. اكبس «حفظ» لما تخلص (بدها إنترنت).</p>${stockWho()}`+S.stk.list.map((o,i)=>`<div class="item">${onBox('stk',i,o)}${txt(`stk.list.${i}.name`,'اسم الزيت')}<div class="row2">${inp(`stk.list.${i}.front`,'على الواجهة')}${inp(`stk.list.${i}.store`,'بالمخزن')}</div><div class="row2">${inp(`stk.list.${i}.lbp`,'سعر الحبة ليرة')}${inp(`stk.list.${i}.usd`,'أو دولار')}</div>${btn('delStk','حذف هالنوع','lnk red',i)}</div>`).join('')+btn('addStk','+ نوع زيت','wide')+btn('saveStk','💾 حفظ المخزن','wide pri')+(S.stk.dirty?btn('resetStk','ارجع للأرقام المحفوظة','lnk red'):''));}
+function mStock(){const items=(S.stock&&S.stock.items)||{},l=oils().filter(o=>items[o.id]);if(!l.length)return '';
+ return card('🛢️ كميات مخزن الزيت',`${stockWho()}<table class="tk"><tr><th>النوع</th><th>الواجهة</th><th>المخزن</th></tr>${l.map(o=>`<tr><td>${esc(o.name)}</td><td>${esc(items[o.id].front)}</td><td>${esc(items[o.id].store)}</td></tr>`).join('')}</table>`);}
 /* ---------- render ---------- */
 const dkey=e=>e.firstElementChild.textContent.replace(/[\d()]/g,'').trim();
 const TABS_W=[['meters','العدادات'],['coupons','البونات'],['pay','زيت وديون'],['debtors','المديونين'],['tanks','الخزانات'],['cash','الصندوق']],TABS_M=[['shifts','الورديات'],['debts','الديون'],['tanks','الخزانات'],['company','الشركة'],['prices','الأسعار'],['workers','العمال']];
 function render(){const y=scrollY;let h='';const open=[...document.querySelectorAll('#main details')].map((e,i)=>e.open?i+dkey(e):null);
  if(!storageOK)h+='<div class="alert">⚠️ هالمتصفح ما عم يحفظ البيانات. افتح الرابط بمتصفح Chrome أو Safari العادي، مش بالوضع الخفي.</div>';
  if(flash){h+=`<div class="ok">${esc(flash)}</div>`;flash='';}
- const tabs=!S.auth||(!isManager()&&!S.draft)?[]:isManager()?TABS_M:TABS_W;
+ const tabs=!S.auth||(!isManager()&&!S.draft)?[]:isManager()?TABS_M:S.me&&S.me.store?TABS_W.concat([['store','مخزن الزيت']]):TABS_W;
  if(tabs.length&&!tabs.some(t=>t[0]===tab))tab=tabs[0][0];
- if(!tabs.length)h+=vLogin();else if(isManager())h+={shifts:mShifts,debts:mDebts,tanks:tanksView,company:mCompany,prices:mPrices,workers:mWorkers}[tab]();else h+=header()+({meters:vMeters,coupons:vCoupons,pay:vPay,debtors:vDebtors,tanks:tanksView,cash:vCash}[tab])();
+ if(!tabs.length)h+=vLogin();else if(isManager())h+={shifts:mShifts,debts:mDebts,tanks:tanksView,company:mCompany,prices:mPrices,workers:mWorkers}[tab]();else h+=header()+({meters:vMeters,coupons:vCoupons,pay:vPay,debtors:vDebtors,tanks:tanksView,cash:vCash,store:vStore}[tab])();
  $('#main').innerHTML=h;document.querySelectorAll('#main details').forEach((e,i)=>{if(open.includes(i+dkey(e)))e.open=true;});
  $('#nav').innerHTML=tabs.map(t=>`<button type="button" data-tab="${t[0]}" class="${t[0]===tab?'on':''}">${t[1]}</button>`).join('');
  $('#nav').style.gridTemplateColumns=`repeat(${tabs.length||1},1fr)`;$('#bar').hidden=!S.draft||isManager();update();scrollTo(0,y);}
@@ -363,10 +402,10 @@ function dialog(msg,isAsk){return new Promise(done=>{const o=document.createElem
  o.addEventListener('click',e=>{const b=e.target.closest('[data-dlg]');if(b){o.remove();done(b.dataset.dlg==='1');}});document.body.appendChild(o);});}
 const say=m=>dialog(m,false),ask=m=>dialog(m,true);
 function update(){const d=S.draft,e=$('#errs');
- const sw=$('#sw0');if(sw&&S.draft&&S.draft.accounts.length>1)sw.innerHTML=coveredText();
- const gc=$('#gascalc');if(gc){const v=num(S.calc),p=gas10();gc.innerHTML=v&&p?'بيعبّي <b>'+L(Math.round(v*GAS10_LITERS/p*100)/100)+'</b> ليتر':'';}if(!d||isManager()){e.hidden=true;return;}const r=live();
+ const sw=$('#sw0');if(sw&&S.draft&&!isManager())sw.innerHTML=coveredText();
+ const gc=$('#gascalc');if(gc){const v=num(S.calc),p=gas10();gc.innerHTML=v&&p?'بيعبّي <b>'+L(Math.round(v*GAS10_LITERS/p*100)/100)+'</b> ليتر':'';}if(!d||isManager()){e.hidden=true;return;}const r=mine(),all=live();
  $('#bar').innerHTML=`<div>المطلوب<b>${L(r.required)}</b></div><div>المسلَّم<b>${L(r.delivered)}</b></div><div class="${r.diff<0?'bad':r.diff>0?'warn':'good'}">${r.status}<b>${L(r.diff)}</b></div>`;
- e.innerHTML=r.errors.map(esc).join('<br>');e.hidden=!e.innerHTML;
+ e.innerHTML=all.errors.map(esc).join('<br>');e.hidden=!e.innerHTML;
  if($('#bd'))$('#bd').innerHTML=breakdown(r);
  if($('#tipsum')){const over=S.tanks?TANKS.filter(t=>S.tanks[t.id].bal!==null&&d.tankers.reduce((a,k)=>a+num(k[t.id]),0)>t.cap-S.tanks[t.id].bal+0.5):[];$('#tipsum').innerHTML=(r.tips?'الإكرامية: <b>'+L(r.tips)+'</b> ل.ل':'')+over.map(t=>'<br><span class="warn">تأكد: '+t.name+' أكتر من يلي بيساعه حسب الرصيد</span>').join('');}
  const sum=(id,label,lbp,usd)=>{const el=$(id);if(el)el.innerHTML=label+': <b>'+L(lbp)+'</b> ل.ل'+(usd?' <small>(منها '+L(usd)+'$ على سعر '+L(d.rate)+')</small>':'');};
@@ -381,8 +420,8 @@ function update(){const d=S.draft,e=$('#errs');
 const val=id=>$('#'+id).value;
 async function refresh(quiet){if(!S.auth)return;const r=await api('state',{since:daysAgo(60)});
  if(!r.ok){if(!quiet||!r.net)flash=r.error;return;}
- S.cfg=r.cfg;S.debts=r.debts||[];S.tanks=r.tanks;S.zeros=r.zeros||[];
- if(r.role==='manager'){S.auth.name=r.name;M=r;S.edit=clone(r.cfg);if(!num(S.edit.prices.gas10)&&num(S.edit.prices.gas))S.edit.prices.gas10=Math.round(num(S.edit.prices.gas)*GAS10_LITERS);S.edit.phones=S.edit.phones||{manager:'',boss:''};S.w=r.users.map(u=>Object.assign({password:''},u));}
+ S.cfg=r.cfg;S.stock=r.stock||null;if(S.stk&&!S.stk.dirty)S.stk=null;S.debts=r.debts||[];S.tanks=r.tanks;S.zeros=r.zeros||[];
+ if(r.role==='manager'){S.auth.name=r.name;M=r;S.edit=clone(r.cfg);(S.edit.oils||[]).forEach(o=>{o.lbp=blank(o.lbp);o.usd=blank(o.usd);});if(!num(S.edit.prices.gas10)&&num(S.edit.prices.gas))S.edit.prices.gas10=Math.round(num(S.edit.prices.gas)*GAS10_LITERS);S.edit.phones=S.edit.phones||{manager:'',boss:''};S.w=r.users.map(u=>Object.assign({password:''},u));}
  else{S.me=r.me;S.auth.name=r.me.name;S.last=r.last;S.mine=r.mine;pickDraft();fillDraft();}
  save();}
 async function signedIn(r){S.auth={token:r.token,role:r.role,uid:r.uid,name:r.name||'المحاسب'};tab=r.role==='manager'?'shifts':'meters';
@@ -399,12 +438,26 @@ const A={
  async mlogin(){const r=await api('login',{manager:true,password:val('mpass')});if(!r.ok)return say(r.error);await signedIn(r);},
  async logout(){if(!await ask('بدك تطلع من الحساب؟'))return;S.auth=null;S.draft=null;M={users:[],shifts:[],debts:[]};S.edit=S.w=null;S.z=S.zmsg=S.msgs=null;S.levels={};},
  async refresh(){await refresh();if(!flash)flash='تحدّثت';},
- addHand(a){const[i,id]=a.split('|'),m=S.draft.accounts[i].meters;m[id]=m[id]||[{s:'',e:''}];m[id].push({s:m[id][m[id].length-1].e,e:''});},
+ async addHand(a){const[i,id]=a.split('|');await refresh(true);if(!S.draft)return;const m=S.draft.accounts[i].meters;m[id]=m[id]||[{s:'',e:''}];const prev=m[id][m[id].length-1].e,k=knownEnd(id);
+  m[id].push({s:k&&num(k.end)>num(prev)?String(k.end):prev,e:''});if(S.draft.handed)delete S.draft.handed[id];},
+ async handOver(a){const[i,id]=a.split('|'),rows=S.draft.accounts[i].meters[id]||[],x=rows[rows.length-1],m=S.cfg.meters.find(y=>y.id===id);
+  if(!x||!filled(x.e))return say('اكتب قراءة النهاية أول');if(filled(x.s)&&num(x.e)<num(x.s))return say('النهاية أصغر من البداية');
+  if(!await ask(`سلّمت ${m.name} على القراءة ${fmt(x.e)}؟`))return;const r=await api('handover',{meter:id,reading:x.e});if(!r.ok)return say(r.net?'ما في إنترنت، وما وصلت القراءة. جرّب بعد شوي.':r.error);
+  S.last=r.last;(S.draft.handed=S.draft.handed||{})[id]=true;flash='انسلّم '+m.name+' على '+fmt(x.e)+' ✓ — زميلك بيكبس «تحديث» وبتطلع له بداية';},
+ async takeOver(a){const[i,id]=a.split('|');await refresh(true);if(!S.draft)return;const k=knownEnd(id);if(!k)return;const m=S.draft.accounts[i].meters;m[id]=m[id]||[{s:'',e:''}];m[id][m[id].length-1].s=String(k.end);if(S.draft.handed)delete S.draft.handed[id];},
  async delHand(a){const[i,id]=a.split('|');if(await ask('حذف آخر تسليم؟'))S.draft.accounts[i].meters[id].pop();},
- async acc2(){await refresh(true);if(!S.draft)return;const d=S.draft;if(d.accounts.length>1)return;
-  const miss=myMeters().filter(m=>(d.accounts[0].meters[m.id]||[]).some(x=>filled(x.s)&&!filled(x.e)));if(miss.length)return say('أول شي اكتب قراءة النهاية (لحظة تغيّر السعر) لـ: '+miss.map(m=>m.name).join('، '));const a=emptyAccount();d.rate=S.cfg.rate;d.tipRate=S.cfg.tip;myMeters().forEach(m=>{const e=lastEnd(d,m.id);if(e!=='')a.meters[m.id]=[{s:e,e:''}];});d.accounts.push(a);const f=d.accounts[0];f.at=new Date().toISOString();f.cashLbp=d.cashLbp;f.cashUsd=d.cashUsd;d.cashLbp='';d.cashUsd='';save();await pushSwitch();},
- async sendSwitch(){const r=await pushSwitch();if(!r.ok)return say(r.error);flash='وصل الحساب الأول للمدير ✓';},
- async delAcc2(){if(!await ask('حذف الحساب الثاني وكل يلي فيه؟'))return;const d=S.draft,f=d.accounts[0];d.accounts.length=1;d.cashLbp=f.cashLbp||d.cashLbp;d.cashUsd=f.cashUsd||d.cashUsd;delete f.cashLbp;delete f.cashUsd;delete f.at;save();await api('priceSwitch',{cancel:true,id:d.id});},
+ async closeAcc(){await refresh(true);const d=S.draft;if(!d)return;if(!stale())return say('التسعيرة بعدها ما تغيّرت بالبرنامج. انطر الإدارة تغيّرها وارجع اكبس.');
+  const n=d.accounts.length,cur=d.accounts[n-1],miss=myMeters().filter(m=>(cur.meters[m.id]||[]).some(x=>filled(x.s)&&!filled(x.e)));
+  if(miss.length)return say('أول شي اكتب قراءة النهاية (لحظة تغيّر السعر) لـ: '+miss.map(m=>m.name).join('، '));
+  const r=closingView();if(r.errors.length)return say('صلّح هالشي قبل:\n'+r.errors.join('\n'));
+  if(!r.required&&!r.delivered)return say('ما في مبيع بهالحساب. اكبس «ما كنت بعت شي قبل التغيير».');
+  if(isShort(r.diff)||isOver(r.diff))return say(shortText(r.diff));
+  if(!await ask(`سكّر الحساب ${n}؟\nالمطلوب: ${fmt(r.required)}\nمعك: ${fmt(r.delivered)}\nالفرق: ${fmt(r.diff)} (${r.status})\nحط المصاري والبونات على جنب.`))return;
+  const a=emptyAccount();myMeters().forEach(m=>{const e=(d.handed||{})[m.id]?'':lastEnd(d,m.id);if(e!=='')a.meters[m.id]=[{s:e,e:''}];});
+  Object.assign(cur,{at:new Date().toISOString(),rate:d.rate,cashLbp:d.cashLbp,cashUsd:d.cashUsd});d.cashLbp='';d.cashUsd='';d.rate=S.cfg.rate;d.tipRate=S.cfg.tip;d.accounts.push(a);save();
+  const x=await pushSwitch();flash=x.ok?'تسكّر الحساب '+n+' ووصل للمدير ✓ — بلّشت حساب جديد من الصفر':'تسكّر الحساب '+n+'. ما وصل للمدير هلق، بيوصل مع الوردية';},
+ async reopenAcc(){const d=S.draft,n=d.accounts.length;if(n<2)return;if(!await ask('إلغاء تسكير الحساب '+(n-1)+'؟\nكل يلي دخّلته بالحساب '+n+' (قراءات، بونات، كاش) بينمحى.'))return;
+  d.accounts.pop();const f=d.accounts[n-2];d.cashLbp=f.cashLbp||'';d.cashUsd=f.cashUsd||'';delete f.cashLbp;delete f.cashUsd;delete f.at;delete f.rate;save();await api('priceSwitch',{cancel:true,id:d.id,n:n-1});},
  async usePrices(i){if(!await ask('استبدال أسعار هالحساب بالأسعار الحالية؟'))return;S.draft.accounts[i].p=clone(S.cfg.prices);S.draft.rate=S.cfg.rate;S.draft.tipRate=S.cfg.tip;},
  addCp(a){const[i,kind,ent,k]=a.split('|');S.draft.accounts[i][kind].push({ent,fuel:'b95',k:+k,liters:20,count:''});},
  addTanker(){S.draft.tankers.push({});},
@@ -412,8 +465,9 @@ const A={
  addCard(via){S.draft.cards.push({via,lbp:'',usd:''});},
  addLine(k){S.draft[k].push(k==='tips'?{fuel:'b95',liters:''}:k==='oil'?{type:'',count:'',lbp:'',usd:''}:{name:'',lbp:'',usd:''});},
  async delRow(path){if(!await ask('حذف هالسطر؟'))return;const k=path.split('.'),i=+k.pop();get(k.join('.')).splice(i,1);},
- async send(){const r=live();if(r.errors.length)return say('صلّح هالشي قبل:\n'+r.errors.join('\n'));if(!hasData(S.draft))return say('الوردية فاضية');
-  if(S.draft.accounts.length<2&&stale()&&!await ask('التسعيرة تغيّرت، وهالوردية كلها رح تنحسب على السعر القديم. متأكد؟'))return;
+ async send(){const all=live();if(all.errors.length)return say('صلّح هالشي قبل:\n'+all.errors.join('\n'));if(!hasData(S.draft))return say('الوردية فاضية');if(S.draft.oil.some(o=>num(o.count)&&!num(o.lbp)&&!num(o.usd)))return say('في زيت بلا نوع أو بلا سعر');const r=mine();
+  if(isShort(r.diff)||isOver(r.diff))return say(shortText(r.diff));
+  if(stale()&&!await ask('التسعيرة تغيّرت، وهالحساب رح ينحسب كله على السعر القديم. متأكد؟'))return;
   if(!await ask(`ابعت الوردية للإدارة؟\nالفرق: ${fmt(r.diff)} (${r.status})\nما فيك تعدّلها بعد الإرسال.`))return;
   if(d2())await pushSwitch();S.outbox.push({uid:S.auth.uid,shift:record()});S.drafts[S.auth.uid]=newDraft();pickDraft();fillDraft();tab='meters';save();await flush();await refresh(true);},
  async flush(){S.outbox.forEach(o=>delete o.error);await flush();await refresh(true);},
@@ -427,11 +481,17 @@ const A={
  async saveLevels(){if(!await ask('حفظ الرصيد الفعلي للخزانات يلي عبّيتها؟'))return;const r=await api('setTanks',{levels:S.levels});if(!r.ok)return say(r.error);S.levels={};await refresh();flash='انحفظ الرصيد ✓';},
  async company(){const r=await api('company',{date:S.cdate});if(!r.ok)return say(r.error);S.msgs=r;},
  async setBoss(){const r=await api('setBoss',{password:val('bosspass')});if(!r.ok)return say(r.error);await refresh();flash='انحفظت كلمة سر المدير ✓';},
+ addStk(){S.stk.list.push({id:'O'+uid(),name:'',lbp:'',usd:'',front:'',store:'',on:true});S.stk.dirty=true;},
+ async delStk(i){if(await ask('حذف هالنوع من اللائحة؟')){S.stk.list.splice(+i,1);S.stk.dirty=true;}},
+ async resetStk(){if(await ask('تترك التعديلات يلي ما حفظتها؟')){S.stk=null;await refresh(true);}},
+ async saveStk(){if(S.stk.list.some(o=>!String(o.name).trim()))return say('في نوع بلا اسم');const r=await api('saveStock',{items:S.stk.list,base:S.stk.base});if(!r.ok)return say(r.net?'ما في إنترنت. تعديلاتك محفوظة على التلفون، جرّب بعد شوي.':r.error);S.stk=null;await refresh(true);flash='انحفظ المخزن ✓';},
+ addOil(){(S.edit.oils=S.edit.oils||[]).push({id:'O'+uid(),name:'',lbp:'',usd:'',on:true});},
+ async delOil(i){if(await ask('حذف نوع الزيت؟'))S.edit.oils.splice(+i,1);},
  addMeter(){S.edit.meters.push({id:'M'+uid(),name:'عداد جديد',fuel:'b95'});},
  async delMeter(i){if(await ask('حذف العداد؟'))S.edit.meters.splice(+i,1);},
  async saveCfg(){const c=clone(S.edit);const n=o=>{for(const k in o)if(o[k]&&typeof o[k]==='object')n(o[k]);else o[k]=num(o[k]);};n(c.prices);c.rate=num(c.rate);c.tip=num(c.tip);
-  const r=await api('saveConfig',{config:c});if(!r.ok)return say(r.error);await refresh();flash='انحفظت ووصلت للسيرفر ✓';},
- addWorker(){S.w.push({name:'',code:'',password:'',meters:[],oil:false,wash:false,active:true});},
+  const r=await api('saveConfig',{config:c,oilsBase:JSON.stringify((M.cfg||{}).oils)});if(!r.ok)return say(r.error);await refresh();flash='انحفظت ووصلت للسيرفر ✓';},
+ addWorker(){S.w.push({name:'',code:'',password:'',meters:[],oil:false,wash:false,store:false,active:true});},
  async saveWorker(i){const r=await api('saveUser',{user:S.w[i]});if(!r.ok)return say(r.error);await refresh();flash='انحفظ العامل ✓';}
 };
 document.addEventListener('click',async e=>{const t=e.target.closest('[data-tab]');if(t){tab=t.dataset.tab;scrollTo(0,0);render();return;}
@@ -442,8 +502,10 @@ document.addEventListener('change',async e=>{const t=e.target;
  if(t.dataset.zp!==undefined){S.z.pendBefore=t.checked;return;}
  if(t.dataset.zf!==undefined){S.z.fillAfter=t.checked;return;}
  if(t.dataset.full!==undefined){const b=bookRow(t.dataset.full);if(t.checked&&await ask('متأكد إنك قبضت كامل المبلغ '+fmt(t.dataset.v)+' ل.ل من '+b.name+'؟')){b.full=num(t.dataset.v);b.plbp=b.pusd='';}else b.full='';save();render();}});
-document.addEventListener('input',e=>{const p=e.target.dataset.p;if(!p||p==='ui.date')return;set(p,e.target.value);save();update();});
+document.addEventListener('input',e=>{const p=e.target.dataset.p;if(!p||p==='ui.date')return;set(p,e.target.value);if(p.startsWith('stk.'))S.stk.dirty=true;save();update();});
 document.addEventListener('change',e=>{const t=e.target,p=t.dataset.p;
+ const om=p&&p.match(/^draft\.oil\.(\d+)\.pick$/);if(om){const x=S.draft.oil[om[1]],o=oils().find(y=>y.id===t.value)||{};x.type=o.name||'';x.lbp=o.lbp?String(o.lbp):'';x.usd=o.usd?String(o.usd):'';save();render();return;}
+ if(t.dataset.on){const[w,i]=t.dataset.on.split('|');if(w==='stk'){S.stk.list[i].on=t.checked;S.stk.dirty=true;}else S.edit.oils[i].on=t.checked;save();return;}
  if(t.dataset.wm){const[i,id]=t.dataset.wm.split('|'),w=S.w[i];w.meters=t.checked?[...w.meters,id]:w.meters.filter(x=>x!==id);}
  else if(t.dataset.wk){const[i,k]=t.dataset.wk.split('|');S.w[i][k]=t.checked;}
  else if(p==='ui.date'){dateF=t.value;render();return;}
