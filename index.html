@@ -43,6 +43,7 @@ body.busy button{opacity:.6}
 nav button{font-size:12px!important}th{font-size:12px;color:var(--mu);text-align:start;font-weight:400}.tk td+td,.tk th+th{text-align:center}pre{font:inherit;white-space:pre-wrap;background:var(--bg);border:1px solid var(--ln);border-radius:9px;padding:10px;user-select:all}.hist{display:flex;justify-content:space-between;align-items:center;padding:4px 0}
 
 .mt{margin-bottom:10px}.mt td,.mt th{padding:4px 3px;font-size:13px;white-space:nowrap}
+.sm td{padding:1px 2px;font-size:13.5px;line-height:1.4}
 </style></head><body>
 <header>⛽ OJM ستيشن وليد — جرد وردية</header><main id="main"></main>
 <div id="dock"><div id="errs" class="alert" hidden></div><div id="bar" hidden></div><nav id="nav"></nav></div>
@@ -281,8 +282,8 @@ function vDebtors(){const list=debtors();
  const free=coverable(S.holds||[],S.me.id),parts=name=>((S.holds||[]).find(h=>h.name===name)||{parts:[]}).parts;
  return card('المديونين',list.map(x=>{const b=S.draft.book.find(y=>y.name===x.name)||{};const n=esc(x.name),full=num(b.full),can=free[x.name]||0;
   const f=(k,label)=>`<label class="f"><span>${label}</span><input inputmode="decimal" data-bk="${n}" data-f="${k}" value="${esc(b[k]||'')}" ${full&&k[0]==='p'?'disabled':''}></label>`;
-  return `<div class="item debtor"><div class="mh"><b>${n}</b></div><div>الباقي: <b>${L(x.lbp)}</b> ل.ل${inUsd(x.lbp)}</div>
-  ${parts(x.name).map(p=>`<p class="hint">${p.wid===S.me.id?'معلّق عندك':'عند '+esc(p.by)}: <b>${L(p.lbp)}</b> — تديّن من ${esc(p.from)} بتاريخ <bdi style="white-space:nowrap">${esc(p.date)}</bdi></p>`).join('')}
+  return `<div class="item debtor"><div class="mh"><b>المديون: ${n}</b></div><div>الباقي: <b>${L(x.lbp)}</b> ل.ل${inUsd(x.lbp)}</div>
+  ${parts(x.name).map(p=>`<p class="hint">${p.wid===S.me.id?'معلّق عندك':'عند '+esc(p.by)}: <b>${L(p.lbp)}</b> — الديّان: ${esc(p.from)} بتاريخ <bdi style="white-space:nowrap">${esc(p.date)}</bdi></p>`).join('')}
   ${can||filled(b.clbp)?`${f('clbp','سدّدت من غلّتك عن زملائك (ليرة) — لحد '+L(can))}<div class="chips"><label><input type="checkbox" data-cov="${n}" data-v="${can}" ${can&&num(b.clbp)===can?'checked':''}> ✓ سدّدت كل ${L(can)}</label></div>`:''}
   <div class="row2">${f('plbp','تسديد ليرة')}${f('pusd','تسديد دولار')}</div><div class="row2">${f('nlbp','دين جديد ليرة')}${f('nusd','دين جديد دولار')}</div>
   ${x.lbp>0||full?`<div class="chips"><label><input type="checkbox" data-full="${n}" data-v="${x.lbp}" ${full?'checked':''}> ✓ تسدد كامل المبلغ${full?' ('+L(full)+' ل.ل)':''}</label></div>`:''}</div>`}).join('')||'<p class="hint">ما في مديونين مسجّلين.</p>')+
@@ -318,10 +319,10 @@ const lastAcc=()=>S.draft.accounts.length-1;
 const closingView=()=>{const d=S.draft,rec=record(),a=rec.accounts[rec.accounts.length-1];return compute({rate:d.rate,meterList:rec.meterList,company:rec.company,cards:rec.cards,accounts:[Object.assign({},a,{cashLbp:d.cashLbp,cashUsd:d.cashUsd})]});};
 const mine=()=>{const rec=record();return accountView(rec,rec.accounts.length-1);};
 const tone=v=>v<0?'bad':v>0?'warn':'good';
-const coveredText=()=>{const r=closingView();return `المطلوب عالسعر القديم <b>${L(r.required)}</b><br>معك (كاش + بونات) <b>${L(r.delivered)}</b><br><span class="${tone(r.diff)}">${r.status} <b>${L(r.diff)}</b></span>${isShort(r.diff)||isOver(r.diff)?`<br><small>${shortText(r.diff)}</small>`:''}`;};
+const coveredText=()=>{const r=closingView();return `المطلوب عالسعر القديم <b>${L(r.required)}</b><br>معك (كاش + بونات) <b>${L(r.delivered)}</b><br><span class="${tone(r.diff)}">${r.status} <b>${L(r.diff)}</b></span>${isShort(r.diff)||isOver(r.diff)?`<br><small>${isOver(r.diff)&&halfMeters(S.draft.accounts[lastAcc()]).length?'زايد كتير؟ تأكّد من قراءات العدادات الفاضية قبل ما تاخد شي.':shortText(r.diff)}</small>`:''}`;};
 function closeBox(){if(!stale())return btn('closeAcc','⚡ تغيّر السعر؟','wide');
  return card('🔒 تسكير الحساب عالسعر القديم',`<div class="row2">${inp('draft.cashLbp','الكاش ليرة')}${inp('draft.cashUsd','الكاش دولار')}</div><p class="hint">إذا معك بونات من قبل التغيير (تعبئة، شركة، مونتي باي، OJM)، ضيفها من تبويب «البونات» قبل ما تسكّر، وبتنحسب لهالحساب. الزيت والصهاريج والديون بتضل لآخر حساب.</p><p id="sw0">${coveredText()}</p>${btn('closeAcc','🔒 سكّر الحساب وابعته للمدير','wide pri')}`);}
-const accTable=(r,meters)=>`<table>${[['المطلوب',r.required],['كاش ليرة',r.cashLbp],['كاش دولار ('+fmt(r.cashUsd)+'$)',r.cashUsdLbp],['بونات تعبئة',r.coupons],['بونات مشتراة',r.buys],...[['بونات الشركة',r.company],['مونتي باي',r.monty],['OJM',r.ojm]].filter(x=>x[1]),['الفرق ('+r.status+')',r.diff]].map(x=>`<tr><td>${x[0]}</td><td>${L(x[1])}</td></tr>`).join('')}</table>${meters}`;
+const accTable=(r,meters)=>`<table class="${isManager()?'sm':''}">${[['المطلوب',r.required],['كاش ليرة',r.cashLbp],['كاش دولار ('+fmt(r.cashUsd)+'$)',r.cashUsdLbp],['بونات تعبئة',r.coupons],['بونات مشتراة',r.buys],...[['بونات الشركة',r.company],['مونتي باي',r.monty],['OJM',r.ojm]].filter(x=>x[1]),['الفرق ('+r.status+')',r.diff]].filter((x,i,a)=>!isManager()||x[1]||i===0||i===a.length-1).map(x=>`<tr><td>${x[0]}</td><td>${L(x[1])}</td></tr>`).join('')}</table>${meters}`;
 function closedCards(){const d=S.draft;if(d.accounts.length<2)return '';const rec=record();
  return card('حسابات مسكّرة',rec.accounts.slice(0,-1).map((a,i)=>{const r=accountView(rec,i),m=rec.meterList.flatMap(x=>((a.meters||{})[x.id]||[]).filter(h=>filled(h.e)).map(h=>`<div class="hist"><span>${esc(x.name)}: ${esc(h.s)} ← ${esc(h.e)}</span></div>`)).join('');
   return `<details class="item acc"><summary>✔ الحساب ${i+1} — تسكّر ${hm(a.at)} — <span class="${tone(r.diff)}">${r.status} ${L(r.diff)}</span></summary>${accTable(r,m)}</details>`;}).join('')+btn('reopenAcc','إلغاء آخر تسكير (إذا غلطت)','lnk red'));}
@@ -336,8 +337,8 @@ function vPay(){const d=S.draft;
  card('إكرامية الصهاريج — كم ليتر نزل بكل خزان',d.tankers.map((tk,i)=>`<div class="item">${d.tankers.length>1?`<div class="mh"><b>صهريج ${i+1}</b>${btn('delRow','✕','x','draft.tankers.'+i)}</div>`:''}<div class="row3">${TANKS.slice(0,3).map(t=>inp(`draft.tankers.${i}.${t.id}`,t.name)).join('')}</div><div class="row3">${TANKS.slice(3).map(t=>inp(`draft.tankers.${i}.${t.id}`,t.name)).join('')}</div></div>`).join('')+
  d.tips.map((t,i)=>`<div class="hist"><span>${(TANK[t.tank]||{}).name||FUELS[t.fuel]}: ${L(num(t.liters))} ل</span>${btn('delRow','✕','x','draft.tips.'+i)}</div>`).join('')+
  `<div class="res" id="tipsum"></div>`+btn('addTanker','+ صهريج تاني','wide'))+
- lines('debts','دين لزبون جديد (مش بقائمة المديونين)',b=>txt(b+'.name','اسم الزبون')+both(b),'+ دين')+
- lines('oldDebts','دين قديم قبضته (مش بالقائمة)',b=>txt(b+'.name','اسم الزبون')+both(b),'+ دين مقبوض')+
+ lines('debts','دين لزبون جديد (مش بقائمة المديونين)',b=>txt(b+'.name','اسم المديون')+both(b),'+ دين')+
+ lines('oldDebts','دين قديم قبضته (مش بالقائمة)',b=>txt(b+'.name','اسم المديون')+both(b),'+ دين مقبوض')+
  lines('expenses','مصاريف',b=>txt(b+'.name','شو المصروف')+both(b),'+ مصروف');}
 function couponList(ai,kind){const d=S.draft,list=d.accounts[ai][kind];
  return list.map((c,j)=>{const b=`draft.accounts.${ai}.${kind}.${j}`,E=ENT[c.ent];const fuels=E.f.filter(f=>f!=='b98'||S.cfg.meters.some(m=>m.fuel==='b98'));
@@ -365,12 +366,18 @@ function oilRow(b){const x=get(b)||{},l=oils();
 const onBox=(w,i,o)=>`<div class="chips"><label><input type="checkbox" data-on="${w}|${i}" ${o.on!==false?'checked':''}> بيطلع بالقائمة</label></div>`;
 const both=b=>`<div class="row2">${inp(b+'.lbp','ليرة')}${inp(b+'.usd','دولار')}</div>`;
 const usdNote=v=>v?' (منها '+fmt(v)+'$)':'';
-function breakdown(r){const row=(n,v,c='')=>`<tr class="${c}"><td>${n}</td><td>${L(v)}</td></tr>`;
- return `<table>${row('مبيع العدادات',r.meters)}${row('زيوت',r.oil)}${row('مغسل السيارات'+(r.cars?' ('+fmt(r.cars)+' سيارة)':''),r.wash)}${row('دين قديم مقبوض',r.oldDebt)}${r.cover?row('تسديد دين عن الزملاء',r.cover):''}${row('المطلوب',r.required,'tot')}
+function breakdown(r){const row=(n,v,c='')=>isManager()&&!v&&!c?'':`<tr class="${c}"><td>${n}</td><td>${L(v)}</td></tr>`;
+ return `<table class="${isManager()?'sm':''}">${row('مبيع العدادات',r.meters)}${row('زيوت',r.oil)}${row('مغسل السيارات'+(r.cars?' ('+fmt(r.cars)+' سيارة)':''),r.wash)}${row('دين قديم مقبوض',r.oldDebt)}${r.cover?row('تسديد دين عن الزملاء',r.cover):''}${row('المطلوب',r.required,'tot')}
  ${row('كاش ليرة',r.cashLbp)}${row('كاش دولار ('+fmt(r.cashUsd)+'$)',r.cashUsdLbp)}${row('بونات تعبئة',r.coupons)}${row('بونات الشركة (سلف)'+usdNote(r.usd.company),r.company)}${row('مونتي باي'+usdNote(r.usd.monty),r.monty)}${row('OJM'+usdNote(r.usd.ojm),r.ojm)}${row('بونات مشتراة',r.buys)}${row('ديون غير مسددة',r.debts)}${r.cover?row('دين معلّق (سدّدته عن الزملاء)',r.cover):''}${row('مصاريف',r.expenses)}${row('إكرامية صهاريج',r.tips)}${row('المسلَّم',r.delivered,'tot')}${row('الفرق ('+r.status+')',r.diff,'tot '+(r.diff<0?'bad':r.diff>0?'warn':'good'))}</table>`;}
 
 const d2=()=>S.draft.accounts.length>1;
-const shortText=v=>v<0?'ناقص معك '+fmt(-v)+' ل.ل. ما بيصير يكون في نقص. حطّ المبلغ، أو إذا دين سجّله باسم الزبون.':'زايد معك '+fmt(v)+' ل.ل. من '+fmt(OVER)+' وطالع خدها معك وعدّل رقم الكاش.';
+const shortText=v=>v<0?'ناقص معك '+fmt(-v)+' ل.ل. ما بيصير يكون في نقص. حطّ المبلغ، أو إذا دين سجّله باسم الزبون.':'زايد معك '+fmt(v)+' ل.ل. فيك تاخد '+fmt(Math.floor(v/OVER)*OVER)+' إذا بدك، وساعتها عدّل رقم الكاش.';
+/* meters with a start and no end: nothing is counted for them and the last reading stays as it is */
+const unusedMeters=acc=>myMeters().filter(m=>{const l=acc.meters[m.id]||[];return l.some(x=>filled(x.s)&&!filled(x.e))&&!l.some(x=>filled(x.e));}).map(m=>m.name);
+const halfMeters=acc=>myMeters().filter(m=>(acc.meters[m.id]||[]).some(x=>filled(x.s)&&!filled(x.e))).map(m=>m.name);
+/* a large surplus beside an empty meter may be a forgotten reading, so it is not offered to the worker */
+const askNote=(acc,diff)=>{const u=halfMeters(acc);let t='';if(u.length)t+='\nما رح ينحسب (خانة النهاية فاضية): '+u.join('، ');
+  if(isOver(diff))t+='\n'+(u.length?'زايد معك '+fmt(diff)+'. قبل ما تاخد شي تأكّد من قراءة هالعدادات.':shortText(diff));return t;};
 function vCash(){
  return priceAlert()+card('الصندوق',`<div class="row2">${inp('draft.cashLbp',d2()?'كاش ليرة (الحساب الحالي)':'الكاش ليرة')}${inp('draft.cashUsd',d2()?'كاش دولار (الحساب الحالي)':'الكاش دولار')}</div>`)+card('الحساب','<div id="bd"></div>')+btn('send','✓ خلصت — ابعت الوردية للإدارة','wide pri')+
  (S.mine.length?card('آخر وردياتك المبعوتة',S.mine.slice().reverse().map(s=>`<div class="hist"><span>${esc(s.date)} — ${s.status} ${L(s.diff)}</span></div>`).join('')):'');}
@@ -387,10 +394,10 @@ function meterTable(sh){const ids=S.cfg.meters.map(m=>m.id);sh.meterList.forEach
 const editNotes=sh=>(sh.edits||[]).length?`<div class="alert">${sh.edits.map(x=>`✏️ ${esc(sh.worker)} غيّر بداية ${esc(x.name)}: من ${L(x.from)} إلى ${L(x.to)}`).join('<br>')}<br><small>انبعتت الساعة ${hm(sh.sentAt)}</small></div>`:'';
 /* litres and money of the shown shifts, per meter and per tank; the tank level is today's */
 function salesCard(list,title){const by={};list.forEach(sh=>sh.accounts.forEach(a=>sh.meterList.forEach(m=>((a.meters||{})[m.id]||[]).forEach(x=>{if(!filled(x.s)||!filled(x.e))return;const l=num(x.e)-num(x.s),o=by[m.id]||(by[m.id]={m,l:0,v:0});o.l+=l;o.v+=m.fuel==='gas'&&num(a.p.gas10)?l*num(a.p.gas10)/GAS10_LITERS:l*literPrice(a.p,m.fuel);}))));
- const ids=S.cfg.meters.map(m=>m.id);Object.keys(by).forEach(id=>{if(!ids.includes(id))ids.push(id);});const rows=ids.filter(id=>by[id]).map(id=>Object.assign({id},by[id]));if(!rows.length)return '';
+ const ids=S.cfg.meters.map(m=>m.id);Object.keys(by).forEach(id=>{if(!ids.includes(id))ids.push(id);});const rows=ids.filter(id=>by[id]&&by[id].l).map(id=>Object.assign({id},by[id]));if(!rows.length)return '';
  const n=v=>L(Math.round(v)),T=S.tanks||{};
  const meters=rows.map(r=>`<tr><td>${esc(r.m.name)}</td><td>${n(r.l)}</td><td>${n(r.v)}</td></tr>`).join('');
- const tanks=TANKS.map(t=>{const mine=rows.filter(r=>tankOf(S.cfg.meters.find(m=>m.id===r.id)||r.m)===t.id),b=T[t.id]?T[t.id].bal:null;return `<tr><td>${t.name}</td><td>${n(mine.reduce((s,r)=>s+r.l,0))}</td><td>${n(mine.reduce((s,r)=>s+r.v,0))}</td><td class="${b!==null&&b<0?'bad':''}">${b===null?'—':n(b)}</td><td>${b===null?'—':n(t.cap-b)}</td></tr>`;}).join('');
+ const tanks=TANKS.map(t=>{const mine=rows.filter(r=>tankOf(S.cfg.meters.find(m=>m.id===r.id)||r.m)===t.id),b=T[t.id]?T[t.id].bal:null;if(!mine.length)return '';return `<tr><td>${t.name}</td><td>${n(mine.reduce((s,r)=>s+r.l,0))}</td><td>${n(mine.reduce((s,r)=>s+r.v,0))}</td><td class="${b!==null&&b<0?'bad':''}">${b===null?'—':n(b)}</td><td>${b===null?'—':n(t.cap-b)}</td></tr>`;}).join('');
  return card('🛢️ المبيع — '+esc(title),`<table class="tk mt"><tr><th>الخزان</th><th>انباع ل</th><th>ل.ل</th><th>فيه هلأ</th><th>بيساع</th></tr>${tanks}</table><table class="tk mt"><tr><th>العداد</th><th>ليتر</th><th>ل.ل</th></tr>${meters}</table><p class="hint">من الورديات المبعوتة بس. «فيه هلأ» و«بيساع» هني رصيد هلأ، مش رصيد اليوم المختار.</p>`);}
 function mShifts(){const all=M.shifts,dates=[...new Set(all.map(x=>x.date))].sort().reverse();if(dateF!=='all'&&!dates.includes(dateF))dateF='all';
  const list=(dateF==='all'?all:all.filter(x=>x.date===dateF)).slice().reverse();
@@ -398,12 +405,12 @@ function mShifts(){const all=M.shifts,dates=[...new Set(all.map(x=>x.date))].sor
  h+=mReadings()+mSwitches();if(!list.length)return h+card('','<p class="hint">ما في ورديات بعد.</p>');
  const T={cover:0,required:0,delivered:0,diff:0,meters:0,cashLbp:0,cashUsd:0,coupons:0,company:0,monty:0,ojm:0,buys:0,buyExtra:0,debts:0,oldDebt:0,expenses:0,oil:0,wash:0,cars:0,tips:0},tips={b95:0,diesel:0,gas:0},liters={},usd={company:0,monty:0,ojm:0};
  const cards=list.map(sh=>{const r=compute(sh),w=auditShift(sh,S.cfg).concat(r.errors);for(const k in T)T[k]+=r[k];for(const f in tips)tips[f]+=r.tipBy[f];for(const k in usd)usd[k]+=r.usd[k];for(const f in r.liters)liters[f]=(liters[f]||0)+r.liters[f];
-  return `<details class="item"><summary><b>${esc(sh.worker)}</b> — ${esc(sh.date)} — <span class="${r.diff<0?'bad':r.diff>0?'warn':'good'}">${r.status} ${L(r.diff)}</span>${w.length?' ⚠️':''}${(sh.edits||[]).length?' ✏️':''}</summary>${editNotes(sh)}${w.length?`<div class="alert">${w.map(esc).join('<br>')}</div>`:''}${meterTable(sh)}${sh.accounts.length>1?sh.accounts.map((a,i)=>{const v=accountView(sh,i),last=i===sh.accounts.length-1;return `<h2>الحساب ${i+1}${last?' (الأخير)':' — تسكّر '+hm(a.at)}</h2>${last?breakdown(v):accTable(v,'')}`;}).join('')+'<h2>مجموع الوردية</h2>':''}${breakdown(r)}<p class="hint">مجموع الشراء الإضافي: ${L(r.buyExtra)}</p>${btn('void','إلغاء هالوردية','lnk red',esc(sh.id))}</details>`}).join('');
+  return `<details class="item"><summary><b>${esc(sh.worker)}</b> — ${esc(sh.date)} — <span class="${r.diff<0?'bad':r.diff>0?'warn':'good'}">${r.status} ${L(r.diff)}</span>${w.length?' ⚠️':''}${(sh.edits||[]).length?' ✏️':''}</summary>${editNotes(sh)}${w.length?`<div class="alert">${w.map(esc).join('<br>')}</div>`:''}${meterTable(sh)}${sh.accounts.length>1?sh.accounts.map((a,i)=>{const v=accountView(sh,i),last=i===sh.accounts.length-1;return `<h2>الحساب ${i+1}${last?' (الأخير)':' — تسكّر '+hm(a.at)}</h2>${last?breakdown(v):accTable(v,'')}`;}).join('')+'<h2>مجموع الوردية</h2>':''}${breakdown(r)}${r.buyExtra?`<p class="hint">مجموع الشراء الإضافي: ${L(r.buyExtra)}</p>`:''}${btn('void','إلغاء هالوردية','lnk red',esc(sh.id))}</details>`}).join('');
  const gaps=meterGaps(all);
  const rows=[['المطلوب',T.required],['المسلَّم',T.delivered],['الفرق',T.diff],['مبيع العدادات',T.meters],['كاش ليرة',T.cashLbp],['كاش دولار',T.cashUsd],['بونات تعبئة',T.coupons],['بونات الشركة (سلف)'+usdNote(usd.company),T.company],['مونتي باي'+usdNote(usd.monty),T.monty],['OJM'+usdNote(usd.ojm),T.ojm],['مونتي باي + OJM'+usdNote(usd.monty+usd.ojm),T.monty+T.ojm],['بونات مشتراة',T.buys],['مجموع الشراء الإضافي',T.buyExtra],['ديون',T.debts],['دين مقبوض',T.oldDebt],['تسديد عن الزملاء (دين معلّق)',T.cover],['مصاريف',T.expenses],['زيوت',T.oil],['مغسل السيارات',T.wash],['عدد السيارات المغسولة',T.cars],['إكرامية بنزين',tips.b95],['إكرامية مازوت',tips.diesel],['إكرامية غاز',tips.gas],...Object.entries(liters).map(([f,v])=>['ليترات '+FUELS[f],v])];
- return h+(gaps.length?card('⚠️ العدادات ما بتتطابق',`<div class="alert">${gaps.slice(-10).map(esc).join('<br>')}</div>`):'')+salesCard(list,dateF==='all'?'آخر 60 يوم':dateF)+card('الورديات',cards)+card('المجموع',`<table>${rows.map(([a,b])=>`<tr><td>${a}</td><td>${L(b)}</td></tr>`).join('')}</table>`);}
+ return h+(gaps.length?card('⚠️ العدادات ما بتتطابق',`<div class="alert">${gaps.slice(-10).map(esc).join('<br>')}</div>`):'')+salesCard(list,dateF==='all'?'آخر 60 يوم':dateF)+card('الورديات',cards)+card('المجموع',`<table class="sm">${rows.filter(([a,b],i)=>i<3||b).map(([a,b])=>`<tr><td>${a}</td><td>${L(b)}</td></tr>`).join('')}</table>`);}
 function mDebts(){const holds=M.holds||[];const open=holds.reduce((n,h)=>n+h.parts.reduce((m,p)=>m+(p.covered?0:p.lbp),0),0);
- const one=x=>{const parts=(holds.find(h=>h.name===x.name)||{parts:[]}).parts;return `<div class="item debtor"><div class="mh"><b>${esc(x.name)}</b></div><div>الباقي: <b>${L(x.lbp)}</b> ل.ل${inUsd(x.lbp)}</div>${parts.length?`<table><tr><td>المبلغ</td><td>تديّن من</td><td>التاريخ</td><td>هلأ عند</td></tr>${parts.map(p=>`<tr class="${p.covered?'':'bad'}"><td>${L(p.lbp)}</td><td>${esc(p.from)}</td><td>${esc(p.date)}</td><td>${p.covered?esc(p.by):'ما حدا سدّدها'}</td></tr>`).join('')}</table>`:''}</div>`};
+ const one=x=>{const parts=(holds.find(h=>h.name===x.name)||{parts:[]}).parts;return `<div class="item debtor"><div class="mh"><b>المديون: ${esc(x.name)}</b></div><div>الباقي: <b>${L(x.lbp)}</b> ل.ل${inUsd(x.lbp)}</div>${parts.length?`<table><tr><td>المبلغ</td><td>الديّان</td><td>التاريخ</td><td>هلأ عند</td></tr>${parts.map(p=>`<tr class="${p.covered?'':'bad'}"><td>${L(p.lbp)}</td><td>${esc(p.from)}</td><td>${esc(p.date)}</td><td>${p.covered?esc(p.by):'ما حدا سدّدها'}</td></tr>`).join('')}</table>`:''}</div>`};
  return card('ديون الزباين (الباقي عليهم)',(open?`<div class="alert">لسه ما حدا سدّدها من العمال: <b>${L(open)}</b> ل.ل</div>`:'')+(M.debts.map(one).join('')||'<p class="hint">ما في ديون</p>')+'<p class="hint">الأحمر: دين لسه ما حدا سدّده عن العامل يلي سجّله. الناقص (−) معناه الزبون دافع زيادة.</p>');}
 function mPrices(){const e='edit',p='edit.prices',c=S.edit;if(!c)return card('','<p class="hint">عم بحمّل…</p>');
  const b98=c.meters.some(m=>m.fuel==='b98');
@@ -488,12 +495,11 @@ const A={
  async takeOver(a){const[i,id]=a.split('|');await refresh(true);if(!S.draft)return;const k=knownEnd(id);if(!k)return;const m=S.draft.accounts[i].meters;m[id]=m[id]||[{s:'',e:''}];m[id][m[id].length-1].s=String(k.end);if(i==='0'&&m[id].length===1)(S.draft.pre=S.draft.pre||{})[id]=String(k.end);if(S.draft.handed)delete S.draft.handed[id];},
  async delHand(a){const[i,id]=a.split('|');if(await ask('حذف آخر تسليم؟'))S.draft.accounts[i].meters[id].pop();},
  async closeAcc(){await refresh(true);const d=S.draft;if(!d)return;if(!stale())return say('التسعيرة بعدها ما تغيّرت بالبرنامج. انطر الإدارة تغيّرها وارجع اكبس.');
-  const n=d.accounts.length,cur=d.accounts[n-1],miss=myMeters().filter(m=>(cur.meters[m.id]||[]).some(x=>filled(x.s)&&!filled(x.e)));
-  if(miss.length)return say('أول شي اكتب قراءة النهاية (لحظة تغيّر السعر) لـ: '+miss.map(m=>m.name).join('، '));
+  const n=d.accounts.length,cur=d.accounts[n-1];
   const r=closingView();if(r.errors.length)return say('صلّح هالشي قبل:\n'+r.errors.join('\n'));
   if(!r.required&&!r.delivered)return say('ما في مبيع بهالحساب. اكبس «ما كنت بعت شي قبل التغيير».');
-  if(isShort(r.diff)||isOver(r.diff))return say(shortText(r.diff));
-  if(!await ask(`سكّر الحساب ${n}؟\nالمطلوب: ${fmt(r.required)}\nمعك: ${fmt(r.delivered)}\nالفرق: ${fmt(r.diff)} (${r.status})\nحط المصاري والبونات على جنب.`))return;
+  if(isShort(r.diff))return say(shortText(r.diff));
+  if(!await ask(`سكّر الحساب ${n}؟\nالمطلوب: ${fmt(r.required)}\nمعك: ${fmt(r.delivered)}\nالفرق: ${fmt(r.diff)} (${r.status})${askNote(cur,r.diff)}\nحط المصاري والبونات على جنب.`))return;
   const a=emptyAccount();myMeters().forEach(m=>{const e=(d.handed||{})[m.id]?'':lastEnd(d,m.id);if(e!=='')a.meters[m.id]=[{s:e,e:''}];});
   const paid=l=>clone(l.filter(c=>num(c.lbp)||num(c.usd)));
   Object.assign(cur,{at:new Date().toISOString(),rate:d.rate,cashLbp:d.cashLbp,cashUsd:d.cashUsd,company:paid(d.company),cards:paid(d.cards)});d.company=[];d.cards=[];d.cashLbp='';d.cashUsd='';d.rate=S.cfg.rate;d.tipRate=S.cfg.tip;d.accounts.push(a);save();
@@ -508,11 +514,12 @@ const A={
  addLine(k){S.draft[k].push(k==='tips'?{fuel:'b95',liters:''}:k==='oil'?{type:'',count:'',lbp:'',usd:''}:{name:'',lbp:'',usd:''});},
  async delRow(path){if(!await ask('حذف هالسطر؟'))return;const k=path.split('.'),i=+k.pop();get(k.join('.')).splice(i,1);},
  async send(){const all=live();if(all.errors.length)return say('صلّح هالشي قبل:\n'+all.errors.join('\n'));if(!hasData(S.draft))return say('الوردية فاضية');if(S.draft.oil.some(o=>num(o.count)&&!num(o.lbp)&&!num(o.usd)))return say('في زيت بلا نوع أو بلا سعر');const r=mine();
-  if(isShort(r.diff)||isOver(r.diff))return say(shortText(r.diff));
+  if(isShort(r.diff))return say(shortText(r.diff));
+  if([...S.draft.debts,...S.draft.oldDebts].some(x=>(num(x.lbp)||num(x.usd))&&!String(x.name||'').trim()))return say('اكتب اسم المديون جنب كل دين');
   const free=coverable(S.holds||[],S.me.id),over=(S.draft.book||[]).find(b=>num(b.clbp)>(free[b.name]||0));
   if(over)return say('عن '+over.name+': ما فيك تسدّد أكتر من '+fmt(free[over.name]||0)+' ل.ل.');
   if(stale()&&!await ask('التسعيرة تغيّرت، وهالحساب رح ينحسب كله على السعر القديم. متأكد؟'))return;
-  if(!await ask(`ابعت الوردية للإدارة؟\nالفرق: ${fmt(r.diff)} (${r.status})\nما فيك تعدّلها بعد الإرسال.`))return;
+  if(!await ask(`ابعت الوردية للإدارة؟\nالفرق: ${fmt(r.diff)} (${r.status})${askNote(S.draft.accounts[lastAcc()],r.diff)}\nما فيك تعدّلها بعد الإرسال.`))return;
   if(d2())await pushSwitch();S.outbox.push({uid:S.auth.uid,shift:record()});S.drafts[S.auth.uid]=newDraft();pickDraft();fillDraft();tab='meters';save();await flush();await refresh(true);},
  async flush(){S.outbox.forEach(o=>delete o.error);await flush();await refresh(true);},
  async reopen(id){const o=S.outbox.find(x=>x.shift.id===id);if(!o)return;if(hasData(S.draft))return say('في وردية مفتوحة فيها أرقام. خلّصها أو فضّيها أول.');
