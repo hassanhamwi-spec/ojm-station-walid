@@ -77,7 +77,7 @@ const clone=o=>JSON.parse(JSON.stringify(o));
 // discount per 20L tank; general security follows the army, state security has none
 function discOf(p,ent,fuel){if(ent==='gs')ent='army';if(ent==='state')return 0;return num((p.disc[ent]||{})[fuel]);}
 /* gas is priced per 10 kg (17.7 litres); older shifts carry a per-litre price */
-function literPrice(p,fuel){return fuel==='gas'?(num(p.gas10)?num(p.gas10)/GAS10_LITERS:num(p.gas)):num(p.tank[fuel])/20;}
+function literPrice(p,fuel){return fuel==='gas'?(num(p.gas10)?(p.gr?Math.round(num(p.gas10)/GAS10_LITERS):num(p.gas10)/GAS10_LITERS):num(p.gas)):num(p.tank[fuel])/20;}
 function couponValue(p,c){const l=num(c.liters)*num(c.count);return R(l/20*(num(p.tank[c.fuel])-discOf(p,c.ent,c.fuel)));}
 function fullValue(p,c){return R(num(c.liters)*num(c.count)/20*num(p.tank[c.fuel]));}
 function buyExtra(p,c){const l=num(c.liters)*num(c.count);return R(l/20*num(p.extra[c.fuel]));}
@@ -94,7 +94,7 @@ function compute(sh){
     if(!he)return;
     const l=num(x.e)-num(x.s);if(l<0){r.errors.push(tag+': النهاية أصغر من البداية');return;}
     const price=literPrice(a.p,m.fuel);if(l>0&&!price)r.errors.push(tag+': سعر '+FUELS[m.fuel]+' غير محدد');
-    A.meters+=R(m.fuel==='gas'&&num(a.p.gas10)?l*num(a.p.gas10)/GAS10_LITERS:l*price);A.liters[m.fuel]=(A.liters[m.fuel]||0)+l;r.liters[m.fuel]=(r.liters[m.fuel]||0)+l;});}
+    A.meters+=R(m.fuel==='gas'&&num(a.p.gas10)&&!a.p.gr?l*num(a.p.gas10)/GAS10_LITERS:l*price);A.liters[m.fuel]=(A.liters[m.fuel]||0)+l;r.liters[m.fuel]=(r.liters[m.fuel]||0)+l;});}
   for(const c of a.coupons||[]){if(!num(c.count)||!num(c.liters))continue;if(!num(a.p.tank[c.fuel]))r.errors.push('بون '+ENT[c.ent].n+': سعر '+FUELS[c.fuel]+' غير محدد');A.coupons+=couponValue(a.p,c);}
   for(const c of a.buys||[]){if(!num(c.count)||!num(c.liters))continue;if(!num(a.p.tank[c.fuel]))r.errors.push('شراء '+ENT[c.ent].n+': سعر '+FUELS[c.fuel]+' غير محدد');A.buys+=buyValue(a.p,c);r.buyExtra+=buyExtra(a.p,c);}
   /* amounts taken before a price change stay with that account, at its dollar rate */
@@ -218,7 +218,10 @@ async function api(action,data){const c=new AbortController(),t=setTimeout(()=>c
  catch(e){return{ok:false,net:true,error:'ما في اتصال بالسيرفر. تأكد من الإنترنت.'};}
  finally{clearTimeout(t);document.body.classList.remove('busy');}}
 /* ---------- draft ---------- */
-function emptyAccount(){return{p:clone(S.cfg.prices),meters:{},coupons:[],buys:[]};}
+/* gr: the gas litre is charged at the whole price shown on screen (his colleagues check by hand) */
+const nowPrices=()=>Object.assign(clone(S.cfg.prices),{gr:1});
+const samePrices=a=>JSON.stringify(Object.assign({},a,{gr:undefined}))===JSON.stringify(Object.assign({},S.cfg.prices,{gr:undefined}));
+function emptyAccount(){return{p:nowPrices(),meters:{},coupons:[],buys:[]};}
 function emptyWash(){return{count:'',lbp:'',usd:''};}
 function newDraft(){const d={id:uid(),date:today(),rate:S.cfg.rate,tipRate:S.cfg.tip,accounts:[emptyAccount()],company:[],cards:[],oil:[],wash:emptyWash(),debts:[],oldDebts:[],expenses:[],tips:[],tankers:[{}],book:[],cashLbp:'',cashUsd:''};return d;}
 /* what is typed per tank and per debtor becomes ordinary shift rows */
@@ -235,7 +238,8 @@ function myMeters(){const me=S.me,d=S.draft,all=S.cfg.meters;return all.filter(m
 /* a night shift closed in the morning must not land on the new day: before 10 the worker says which day it started */
 function dateAsk(){const d=S.draft;if(!d||d.dateOk)return false;if(new Date().getHours()<10&&d.date===today())d.early=d.date;return d.early===d.date;}
 const dayName=v=>v.slice(8)+'/'+v.slice(5,7);
-function fillDraft(){const d=S.draft;if(!d||hasData(d)||d.accounts.length>1)return;
+function fillDraft(){const d=S.draft;
+ if(d)d.accounts[d.accounts.length-1].p.gr=1;if(!d||hasData(d)||d.accounts.length>1)return;
  if(!(d.dateOk&&Date.now()-d.dateAt<6*36e5)){d.date=today();delete d.dateOk;delete d.early;}d.rate=S.cfg.rate;d.tipRate=S.cfg.tip;d.pre={};
  myMeters().forEach(m=>{const k=knownEnd(m.id);if(k){d.accounts[0].meters[m.id]=[{s:String(k.end),e:''}];d.pre[m.id]=String(k.end);}});}
 const endBefore=(id,ai,j)=>Math.max(0,...S.draft.accounts.slice(0,ai+1).flatMap((a,i)=>(a.meters[id]||[]).slice(0,i===ai?j:undefined)).filter(x=>filled(x.e)).map(x=>num(x.e)));
@@ -320,7 +324,7 @@ function header(){const d=S.draft,n=S.outbox.filter(o=>o.uid===S.auth.uid);
  return card('',`<div class="row2"><div class="who">👤 <b>${esc(S.auth.name)}</b></div><label class="f"><span>تاريخ بداية الوردية</span><input type="date" data-p="draft.date" value="${esc(d.date)}"></label></div><div class="mini">${btn('refresh','🔄 تحديث الأسعار والقراءات','lnk')}${btn('logout','خروج','lnk red')}</div>`)+
  (dateAsk()?card('📅 الوردية بلّشت مبارح ولا اليوم؟',btn('shiftDay','مبارح '+dayName(localDay(1)),'wide pri','1')+btn('shiftDay','اليوم '+dayName(localDay(0)),'wide','0')):'')+
  (n.length?card('⏳ ورديات ناطرة الإرسال',n.map(o=>`<div class="hist"><span>${esc(o.shift.date)}${o.error?' — <span class="bad">'+esc(o.error)+'</span>':' — ناطرة إنترنت'}</span>${o.error?btn('reopen','رجّعها للتعديل','lnk',o.shift.id):''}</div>`).join('')+btn('flush','إرسال هلق','wide pri')):'');}
-const stale=()=>JSON.stringify(S.draft.accounts[S.draft.accounts.length-1].p)!==JSON.stringify(S.cfg.prices);
+const stale=()=>!samePrices(S.draft.accounts[S.draft.accounts.length-1].p);
 function priceAlert(){if(!stale())return '';const n=S.draft.accounts.length;
  return `<div class="alert">⚠️ <b>التسعيرة تغيّرت.</b> حسابك بعده على السعر القديم. إذا كنت عم تبيع: بتبويب «العدادات» اكتب قراءة النهاية لحظة التغيير وسكّر الحساب بالكاش.</div>`+btn('usePrices','ما كنت بعت شي قبل التغيير','wide',n-1);}
 const pushSwitch=()=>api('priceSwitch',{shift:record()});
@@ -336,7 +340,7 @@ const accTable=(r,meters)=>`<table class="${isManager()?'sm':''}">${[['المط�
 function closedCards(){const d=S.draft;if(d.accounts.length<2)return '';const rec=record();
  return card('حسابات مسكّرة',rec.accounts.slice(0,-1).map((a,i)=>{const r=accountView(rec,i),m=rec.meterList.flatMap(x=>((a.meters||{})[x.id]||[]).filter(h=>filled(h.e)).map(h=>`<div class="hist"><span>${esc(x.name)}: ${esc(h.s)} ← ${esc(h.e)}</span></div>`)).join('');
   return `<details class="item acc"><summary>✔ الحساب ${i+1} — تسكّر ${hm(a.at)} — <span class="${tone(r.diff)}">${r.status} ${L(r.diff)}</span></summary>${accTable(r,m)}</details>`;}).join('')+btn('reopenAcc','إلغاء آخر تسكير (إذا غلطت)','lnk red'));}
-function prices(ai){const p=S.draft.accounts[ai].p,dif=JSON.stringify(p)!==JSON.stringify(S.cfg.prices);
+function prices(ai){const p=S.draft.accounts[ai].p,dif=!samePrices(p);
  const t=[['تنكة بنزين 95',p.tank.b95],['تنكة مازوت',p.tank.diesel],['ليتر الغاز',Math.round(literPrice(p,'gas'))],['خصم الدرك بنزين',p.disc.darak.b95],['خصم الجيش / الأمن العام',p.disc.army.b95],['إضافي شراء بنزين',p.extra.b95],['خصم الدرك مازوت',p.disc.darak.diesel],['خصم الجيش مازوت',p.disc.army.diesel],['إضافي شراء مازوت',p.extra.diesel]];
  return `<details><summary>الأسعار المستعملة${S.draft.accounts.length>1?' بهالحساب':''}</summary><table>${t.map(x=>`<tr><td>${x[0]}</td><td>${L(x[1])}</td></tr>`).join('')}</table>${dif?btn('usePrices','خد الأسعار الحالية','wide',ai):''}</details>`;}
 function vMeters(){const d=S.draft,n=lastAcc();
@@ -403,7 +407,7 @@ function meterTable(sh){const ids=S.cfg.meters.map(m=>m.id);sh.meterList.forEach
  return rows.length?`<table class="tk mt"><tr><th>العداد</th><th>من</th><th>إلى</th><th>ليتر</th></tr>${rows.join('')}</table>`:'';}
 const editNotes=sh=>(sh.edits||[]).length?`<div class="alert">${sh.edits.map(x=>`✏️ ${esc(sh.worker)} غيّر بداية ${esc(x.name)}: من ${L(x.from)} إلى ${L(x.to)}`).join('<br>')}<br><small>انبعتت الساعة ${hm(sh.sentAt)}</small></div>`:'';
 /* litres and money of the shown shifts, per meter and per tank; the tank level is today's */
-function salesCard(list,title){const by={};list.forEach(sh=>sh.accounts.forEach(a=>sh.meterList.forEach(m=>((a.meters||{})[m.id]||[]).forEach(x=>{if(!filled(x.s)||!filled(x.e))return;const l=num(x.e)-num(x.s),o=by[m.id]||(by[m.id]={m,l:0,v:0});o.l+=l;o.v+=m.fuel==='gas'&&num(a.p.gas10)?l*num(a.p.gas10)/GAS10_LITERS:l*literPrice(a.p,m.fuel);}))));
+function salesCard(list,title){const by={};list.forEach(sh=>sh.accounts.forEach(a=>sh.meterList.forEach(m=>((a.meters||{})[m.id]||[]).forEach(x=>{if(!filled(x.s)||!filled(x.e))return;const l=num(x.e)-num(x.s),o=by[m.id]||(by[m.id]={m,l:0,v:0});o.l+=l;o.v+=m.fuel==='gas'&&num(a.p.gas10)&&!a.p.gr?l*num(a.p.gas10)/GAS10_LITERS:l*literPrice(a.p,m.fuel);}))));
  const ids=S.cfg.meters.map(m=>m.id);Object.keys(by).forEach(id=>{if(!ids.includes(id))ids.push(id);});const rows=ids.filter(id=>by[id]&&by[id].l).map(id=>Object.assign({id},by[id]));if(!rows.length)return '';
  const n=v=>L(Math.round(v)),T=S.tanks||{};
  const meters=rows.map(r=>`<tr><td>${esc(r.m.name)}</td><td>${n(r.l)}</td><td>${n(r.v)}</td></tr>`).join('');
@@ -474,7 +478,7 @@ function dialog(msg,isAsk){return new Promise(done=>{const o=document.createElem
 const say=m=>dialog(m,false),ask=m=>dialog(m,true);
 function update(){const d=S.draft,e=$('#errs');
  const sw=$('#sw0');if(sw&&S.draft&&!isManager())sw.innerHTML=coveredText();
- const gc=$('#gascalc');if(gc){const v=num(S.calc),p=gas10();gc.innerHTML=v&&p?'بيعبّي <b>'+L(Math.round(v*GAS10_LITERS/p*100)/100)+'</b> ليتر':'';}if(!d||isManager()){e.hidden=true;return;}const r=mine(),all=live();
+ const gc=$('#gascalc');if(gc){const v=num(S.calc),p=gas10();gc.innerHTML=v&&p?'بيعبّي <b>'+L(Math.round(v/Math.round(p/GAS10_LITERS)*100)/100)+'</b> ليتر':'';}if(!d||isManager()){e.hidden=true;return;}const r=mine(),all=live();
  $('#bar').innerHTML=`<div>المطلوب<b>${L(r.required)}</b></div><div>المسلَّم<b>${L(r.delivered)}</b></div><div class="${r.diff<0?'bad':r.diff>0?'warn':'good'}">${r.status}<b>${L(r.diff)}</b></div>`;
  e.innerHTML=all.errors.map(esc).join('<br>');e.hidden=!e.innerHTML;
  if($('#bd'))$('#bd').innerHTML=breakdown(r);
@@ -529,7 +533,7 @@ const A={
   const x=await pushSwitch();flash=x.ok?'تسكّر الحساب '+n+' ووصل للمدير ✓ — بلّشت حساب جديد من الصفر':'تسكّر الحساب '+n+'. ما وصل للمدير هلق، بيوصل مع الوردية';},
  async reopenAcc(){const d=S.draft,n=d.accounts.length;if(n<2)return;if(!await ask('إلغاء تسكير الحساب '+(n-1)+'؟\nكل يلي دخّلته بالحساب '+n+' (قراءات، بونات، كاش) بينمحى.'))return;
   d.accounts.pop();const f=d.accounts[n-2];d.cashLbp=f.cashLbp||'';d.cashUsd=f.cashUsd||'';d.company=(f.company||[]).concat(d.company);d.cards=(f.cards||[]).concat(d.cards);delete f.company;delete f.cards;delete f.cashLbp;delete f.cashUsd;delete f.at;delete f.rate;save();await api('priceSwitch',{cancel:true,id:d.id,n:n-1});},
- async usePrices(i){if(!await ask('استبدال أسعار هالحساب بالأسعار الحالية؟'))return;S.draft.accounts[i].p=clone(S.cfg.prices);S.draft.rate=S.cfg.rate;S.draft.tipRate=S.cfg.tip;},
+ async usePrices(i){if(!await ask('استبدال أسعار هالحساب بالأسعار الحالية؟'))return;S.draft.accounts[i].p=nowPrices();S.draft.rate=S.cfg.rate;S.draft.tipRate=S.cfg.tip;},
  shiftDay(a){const d=S.draft;d.date=localDay(+a);d.dateOk=true;d.dateAt=Date.now();},
  addCp(a){const[i,kind,ent,k]=a.split('|');S.draft.accounts[i][kind].push({ent,fuel:'b95',k:+k,liters:20,count:''});},
  addTanker(){S.draft.tankers.push({});},
