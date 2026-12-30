@@ -44,6 +44,7 @@ nav button{font-size:12px!important}th{font-size:12px;color:var(--mu);text-align
 
 .mt{margin-bottom:10px}.mt td,.mt th{padding:4px 3px;font-size:13px;white-space:nowrap}
 .sm td{padding:1px 2px;font-size:13.5px;line-height:1.4}
+
 </style></head><body>
 <header>⛽ OJM ستيشن وليد — جرد وردية</header><main id="main"></main>
 <div id="dock"><div id="errs" class="alert" hidden></div><div id="bar" hidden></div><nav id="nav"></nav></div>
@@ -435,12 +436,17 @@ function mWorkers(){if(!S.w||!S.edit)return card('','<p class="hint">عم بحم
   <p class="hint">عداداته (بلا اختيار = كلهم):</p><div class="chips">${S.edit.meters.map(m=>`<label><input type="checkbox" data-wm="${i}|${esc(m.id)}" ${w.meters.includes(m.id)?'checked':''}> ${esc(m.name)}</label>`).join('')}</div><div class="chips"><label><input type="checkbox" data-wk="${i}|oil" ${w.oil?'checked':''}> بيبيع زيت</label><label><input type="checkbox" data-wk="${i}|wash" ${w.wash?'checked':''}> مغسل سيارات</label><label><input type="checkbox" data-wk="${i}|store" ${w.store?'checked':''}> مسؤول مخزن الزيت</label><label><input type="checkbox" data-wk="${i}|active" ${w.active?'checked':''}> الحساب فعّال</label></div>${btn('saveWorker','حفظ','wide pri',i)}${w.id?btn('delWorker','🗑 حذف العامل نهائياً','lnk red',i):''}</details>`).join('')+btn('addWorker','+ عامل','wide'));}
 /* ---------- oil store ---------- */
 const blank=v=>num(v)?String(num(v)):'';
-function stockDraft(){const items=(S.stock&&S.stock.items)||{};return{base:JSON.stringify(oils()),dirty:false,list:oils().map(o=>{const q=items[o.id]||{};return{id:o.id,name:o.name,on:o.on!==false,lbp:blank(o.lbp),usd:blank(o.usd),front:q.front===undefined?'':String(q.front),store:q.store===undefined?'':String(q.store)};})};}
+function stockDraft(){const items=(S.stock&&S.stock.items)||{};return{base:JSON.stringify(oils()),dirty:false,list:oils().map(o=>{const q=items[o.id]||{};return{id:o.id,name:o.name,on:o.on!==false,lbp:blank(o.lbp),usd:blank(o.usd),front:q.front===undefined?'':String(q.front),store:q.store===undefined?'':String(q.store),was:{front:q.front===undefined?'':String(q.front),store:q.store===undefined?'':String(q.store)}};})};}
 const stockWho=()=>S.stock&&S.stock.who?`<p class="hint">آخر حفظ: ${esc(S.stock.who)} — ${esc(String(S.stock.at).slice(0,10))} ${hm(S.stock.at)}</p>`:'';
 function vStore(){if(!S.stk||!S.stk.dirty)S.stk=stockDraft();
- return card('🛢️ مخزن الزيت',`<p class="hint">لكل نوع: قديه على الواجهة وقديه بالمخزن. اكبس «حفظ» لما تخلص (بدها إنترنت).</p>${stockWho()}`+S.stk.list.map((o,i)=>`<div class="item">${onBox('stk',i,o)}${txt(`stk.list.${i}.name`,'اسم الزيت')}<div class="row2">${inp(`stk.list.${i}.front`,'على الواجهة')}${inp(`stk.list.${i}.store`,'بالمخزن')}</div><div class="row2">${inp(`stk.list.${i}.lbp`,'سعر الحبة ليرة')}${inp(`stk.list.${i}.usd`,'أو دولار')}</div>${btn('delStk','حذف هالنوع','lnk red',i)}</div>`).join('')+btn('addStk','+ نوع زيت','wide')+btn('saveStk','💾 حفظ المخزن','wide pri')+(S.stk.dirty?btn('resetStk','ارجع للأرقام المحفوظة','lnk red'):''));}
-function mStock(){const items=(S.stock&&S.stock.items)||{},l=oils().filter(o=>items[o.id]);if(!l.length)return '';
- return card('🛢️ كميات مخزن الزيت',`${stockWho()}<table class="tk"><tr><th>النوع</th><th>الواجهة</th><th>المخزن</th></tr>${l.map(o=>`<tr><td>${esc(o.name)}</td><td>${esc(items[o.id].front)}</td><td>${esc(items[o.id].store)}</td></tr>`).join('')}</table>`);}
+ return autoCard()+stockList()+card('🛢️ مخزن الزيت',`<p class="hint">لكل نوع: قديه على الواجهة وقديه بالمخزن. اكبس «حفظ» لما تخلص (بدها إنترنت).</p>${stockWho()}`+S.stk.list.map((o,i)=>`<div class="item">${onBox('stk',i,o)}${txt(`stk.list.${i}.name`,'اسم الزيت')}<div class="row2">${inp(`stk.list.${i}.front`,'على الواجهة')}${inp(`stk.list.${i}.store`,'بالمخزن')}</div><div class="row2">${inp(`stk.list.${i}.lbp`,'سعر الحبة ليرة')}${inp(`stk.list.${i}.usd`,'أو دولار')}</div>${btn('delStk','حذف هالنوع','lnk red',i)}</div>`).join('')+btn('addStk','+ نوع زيت','wide')+btn('saveStk','💾 حفظ المخزن','wide pri')+(S.stk.dirty?btn('resetStk','ارجع للأرقام المحفوظة','lnk red'):''));}
+/* what is there now, for a stock take: types at zero are left out; anything sold beyond the count is listed apart */
+function stockList(){const items=(S.stock&&S.stock.items)||{},n=v=>Number(v)||0,l=oils().filter(o=>items[o.id]&&n(items[o.id].front)+n(items[o.id].store)>0),over=oils().filter(o=>items[o.id]&&items[o.id].over);
+ if(!Object.keys(items).length)return '';
+ return card('📋 الموجود هلأ ('+l.length+')',`${stockWho()}`+(l.length?`<table class="tk"><tr><th>النوع</th><th>الواجهة</th><th>المخزن</th><th>المجموع</th></tr>${l.map(o=>{const q=items[o.id];return `<tr><td>${esc(o.name)}</td><td>${n(q.front)}</td><td>${n(q.store)}</td><td>${n(q.front)+n(q.store)}</td></tr>`;}).join('')}</table>`:'<p class="hint">ما في شي موجود.</p>')+(over.length?`<p class="hint red">⚠️ انباع أكتر من المسجّل (بدّو جردة): ${over.map(o=>esc(o.name)+' بـ'+items[o.id].over).join('، ')}</p>`:''));}
+const autoOn=()=>!S.stock||S.stock.auto!==false;
+function autoCard(){const on=autoOn();return card('➖ تنقيص المبيع تلقائياً',`<div class="row2">${btn('autoStk',(on?'✓ ':'')+'إيه، لحاله',on?'wide pri':'wide','1')}${btn('autoStk',(on?'':'✓ ')+'لأ، يدوي',on?'wide':'wide pri','0')}</div><p class="hint">${on?'لما تنبعت الوردية بينقص المبيع من المخزن، وبس يخلص من الواجهة.':'الأعداد ما بتتغيّر إلا إذا عدّلتها وكبست «حفظ».'}</p>`);}
+const mStock=()=>{const l=stockList();return l&&l+`<p class="hint">التنقيص التلقائي: ${autoOn()?'شغّال':'مطفي (يدوي)'}</p>`;};
 /* ---------- render ---------- */
 const dkey=e=>e.firstElementChild.textContent.replace(/[\d()]/g,'').trim();
 const TABS_W=[['meters','العدادات'],['coupons','البونات'],['pay','زيت وديون'],['debtors','المديونين'],['tanks','الخزانات'],['cash','الصندوق']],TABS_M=[['shifts','الورديات'],['debts','الديون'],['tanks','الخزانات'],['company','الشركة'],['prices','الأسعار'],['workers','العمال']];
@@ -543,6 +549,7 @@ const A={
  addStk(){S.stk.list.push({id:'O'+uid(),name:'',lbp:'',usd:'',front:'',store:'',on:true});S.stk.dirty=true;},
  async delStk(i){if(await ask('حذف هالنوع من اللائحة؟')){S.stk.list.splice(+i,1);S.stk.dirty=true;}},
  async resetStk(){if(await ask('تترك التعديلات يلي ما حفظتها؟')){S.stk=null;await refresh(true);}},
+ async autoStk(v){const on=v==='1';if(on===autoOn())return;if(S.stk&&S.stk.dirty)return say('عندك تعديلات ما انحفظت. اكبس «حفظ المخزن» أول.');const r=await api('stockAuto',{on});if(!r.ok)return say(r.net?'ما في إنترنت، جرّب بعد شوي.':r.error);S.stk=null;await refresh(true);flash=on?'التنقيص التلقائي شغّال ✓':'صار التنقيص يدوي ✓';},
  async saveStk(){if(S.stk.list.some(o=>!String(o.name).trim()))return say('في نوع بلا اسم');const r=await api('saveStock',{items:S.stk.list,base:S.stk.base});if(!r.ok)return say(r.net?'ما في إنترنت. تعديلاتك محفوظة على التلفون، جرّب بعد شوي.':r.error);S.stk=null;await refresh(true);flash='انحفظ المخزن ✓';},
  addOil(){(S.edit.oils=S.edit.oils||[]).push({id:'O'+uid(),name:'',lbp:'',usd:'',on:true});},
  async delOil(i){if(await ask('حذف نوع الزيت؟'))S.edit.oils.splice(+i,1);},
