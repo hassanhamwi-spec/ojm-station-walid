@@ -198,6 +198,7 @@ const KEY='walid-cloud';
 const $=s=>document.querySelector(s);
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
+const localDay=n=>new Date(Date.now()-n*864e5-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
 const daysAgo=n=>new Date(Date.now()-n*864e5).toISOString().slice(0,10);
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const L=v=>'<bdi dir="ltr">'+fmt(v)+'</bdi>';
@@ -231,7 +232,11 @@ function lastEnd(sh,id){let v='';sh.accounts.forEach(a=>(a.meters[id]||[]).forEa
 /* the newest end reading known: a shift still waiting on this phone beats the server */
 function knownEnd(id){for(let i=S.outbox.length-1;i>=0;i--){const v=lastEnd(S.outbox[i].shift,id);if(v!=='')return{end:v,who:S.outbox[i].shift.worker};}return S.last[id]||null;}
 function myMeters(){const me=S.me,d=S.draft,all=S.cfg.meters;return all.filter(m=>!me||!me.meters.length||me.meters.includes(m.id)||d.accounts.some(a=>(a.meters[m.id]||[]).some(x=>filled(x.e))));}
-function fillDraft(){const d=S.draft;if(!d||hasData(d)||d.accounts.length>1)return;d.date=today();d.rate=S.cfg.rate;d.tipRate=S.cfg.tip;d.pre={};
+/* a night shift closed in the morning must not land on the new day: before 10 the worker says which day it started */
+function dateAsk(){const d=S.draft;if(!d||d.dateOk)return false;if(new Date().getHours()<10&&d.date===today())d.early=d.date;return d.early===d.date;}
+const dayName=v=>v.slice(8)+'/'+v.slice(5,7);
+function fillDraft(){const d=S.draft;if(!d||hasData(d)||d.accounts.length>1)return;
+ if(!(d.dateOk&&Date.now()-d.dateAt<6*36e5)){d.date=today();delete d.dateOk;delete d.early;}d.rate=S.cfg.rate;d.tipRate=S.cfg.tip;d.pre={};
  myMeters().forEach(m=>{const k=knownEnd(m.id);if(k){d.accounts[0].meters[m.id]=[{s:String(k.end),e:''}];d.pre[m.id]=String(k.end);}});}
 function startNote(id,x){const k=knownEnd(id);return k&&filled(x.s)&&num(x.s)!==num(k.end)&&num(x.e)!==num(k.end)?`<div class="note">آخر نهاية مسجّلة: ${L(k.end)} (${esc(k.who)})</div>`:'';}
 /* passing a meter to a colleague and taking it back */
@@ -310,6 +315,7 @@ function vLogin(){
 /* ---------- worker ---------- */
 function header(){const d=S.draft,n=S.outbox.filter(o=>o.uid===S.auth.uid);
  return card('',`<div class="row2"><div class="who">👤 <b>${esc(S.auth.name)}</b></div><label class="f"><span>تاريخ بداية الوردية</span><input type="date" data-p="draft.date" value="${esc(d.date)}"></label></div><div class="mini">${btn('refresh','🔄 تحديث الأسعار والقراءات','lnk')}${btn('logout','خروج','lnk red')}</div>`)+
+ (dateAsk()?card('📅 الوردية بلّشت مبارح ولا اليوم؟',btn('shiftDay','مبارح '+dayName(localDay(1)),'wide pri','1')+btn('shiftDay','اليوم '+dayName(localDay(0)),'wide','0')):'')+
  (n.length?card('⏳ ورديات ناطرة الإرسال',n.map(o=>`<div class="hist"><span>${esc(o.shift.date)}${o.error?' — <span class="bad">'+esc(o.error)+'</span>':' — ناطرة إنترنت'}</span>${o.error?btn('reopen','رجّعها للتعديل','lnk',o.shift.id):''}</div>`).join('')+btn('flush','إرسال هلق','wide pri')):'');}
 const stale=()=>JSON.stringify(S.draft.accounts[S.draft.accounts.length-1].p)!==JSON.stringify(S.cfg.prices);
 function priceAlert(){if(!stale())return '';const n=S.draft.accounts.length;
@@ -521,13 +527,14 @@ const A={
  async reopenAcc(){const d=S.draft,n=d.accounts.length;if(n<2)return;if(!await ask('إلغاء تسكير الحساب '+(n-1)+'؟\nكل يلي دخّلته بالحساب '+n+' (قراءات، بونات، كاش) بينمحى.'))return;
   d.accounts.pop();const f=d.accounts[n-2];d.cashLbp=f.cashLbp||'';d.cashUsd=f.cashUsd||'';d.company=(f.company||[]).concat(d.company);d.cards=(f.cards||[]).concat(d.cards);delete f.company;delete f.cards;delete f.cashLbp;delete f.cashUsd;delete f.at;delete f.rate;save();await api('priceSwitch',{cancel:true,id:d.id,n:n-1});},
  async usePrices(i){if(!await ask('استبدال أسعار هالحساب بالأسعار الحالية؟'))return;S.draft.accounts[i].p=clone(S.cfg.prices);S.draft.rate=S.cfg.rate;S.draft.tipRate=S.cfg.tip;},
+ shiftDay(a){const d=S.draft;d.date=localDay(+a);d.dateOk=true;d.dateAt=Date.now();},
  addCp(a){const[i,kind,ent,k]=a.split('|');S.draft.accounts[i][kind].push({ent,fuel:'b95',k:+k,liters:20,count:''});},
  addTanker(){S.draft.tankers.push({});},
  addCo(){S.draft.company.push({name:'',lbp:'',usd:''});},
  addCard(via){S.draft.cards.push({via,lbp:'',usd:''});},
  addLine(k){S.draft[k].push(k==='tips'?{fuel:'b95',liters:''}:k==='oil'?{type:'',count:'',lbp:'',usd:''}:{name:'',lbp:'',usd:''});},
  async delRow(path){if(!await ask('حذف هالسطر؟'))return;const k=path.split('.'),i=+k.pop();get(k.join('.')).splice(i,1);},
- async send(){const all=live();if(all.errors.length)return say('صلّح هالشي قبل:\n'+all.errors.join('\n'));if(!hasData(S.draft))return say('الوردية فاضية');if(S.draft.oil.some(o=>num(o.count)&&!num(o.lbp)&&!num(o.usd)))return say('في زيت بلا نوع أو بلا سعر');const r=mine();
+ async send(){const all=live();if(all.errors.length)return say('صلّح هالشي قبل:\n'+all.errors.join('\n'));if(!hasData(S.draft))return say('الوردية فاضية');if(dateAsk())return say('جاوب أول عالسؤال فوق: الوردية بلّشت مبارح ولا اليوم؟');if(S.draft.oil.some(o=>num(o.count)&&!num(o.lbp)&&!num(o.usd)))return say('في زيت بلا نوع أو بلا سعر');const r=mine();
   if(isShort(r.diff))return say(shortText(r.diff));
   if([...S.draft.debts,...S.draft.oldDebts].some(x=>(num(x.lbp)||num(x.usd))&&!String(x.name||'').trim()))return say('اكتب اسم المديون جنب كل دين');
   const free=coverable(S.holds||[],S.me.id),over=(S.draft.book||[]).find(b=>num(b.clbp)>(free[b.name]||0));
@@ -581,12 +588,13 @@ document.addEventListener('change',async e=>{const t=e.target;
  if(t.dataset.zf!==undefined){S.z.fillAfter=t.checked;return;}
  if(t.dataset.cov!==undefined){bookRow(t.dataset.cov).clbp=t.checked?group(t.dataset.v):'';save();render();return;}
  if(t.dataset.full!==undefined){const b=bookRow(t.dataset.full);if(t.checked&&await ask('متأكد إنك قبضت كامل المبلغ '+fmt(t.dataset.v)+' ل.ل من '+b.name+'؟')){b.full=num(t.dataset.v);b.plbp=b.pusd='';}else b.full='';save();render();}});
-document.addEventListener('input',e=>{const p=e.target.dataset.p;if(!p||p==='ui.date')return;set(p,e.target.value);if(p.startsWith('stk.'))S.stk.dirty=true;save();update();});
+document.addEventListener('input',e=>{const p=e.target.dataset.p;if(!p||p==='ui.date')return;set(p,e.target.value);if(p==='draft.date'){S.draft.dateOk=true;S.draft.dateAt=Date.now();}if(p.startsWith('stk.'))S.stk.dirty=true;save();update();});
 document.addEventListener('change',e=>{const t=e.target,p=t.dataset.p;
  const om=p&&p.match(/^draft\.oil\.(\d+)\.pick$/);if(om){const x=S.draft.oil[om[1]],o=oils().find(y=>y.id===t.value)||{};x.type=o.name||'';x.lbp=o.lbp?String(o.lbp):'';x.usd=o.usd?String(o.usd):'';save();render();return;}
  if(t.dataset.on){const[w,i]=t.dataset.on.split('|');if(w==='stk'){S.stk.list[i].on=t.checked;S.stk.dirty=true;}else S.edit.oils[i].on=t.checked;save();return;}
  if(t.dataset.wm){const[i,id]=t.dataset.wm.split('|'),w=S.w[i];w.meters=t.checked?[...w.meters,id]:w.meters.filter(x=>x!==id);}
  else if(t.dataset.wk){const[i,k]=t.dataset.wk.split('|');S.w[i][k]=t.checked;}
+ else if(p==='draft.date'){render();return;}
  else if(p==='ui.date'){dateF=t.value;render();return;}
  else if(t.tagName==='SELECT'&&p){set(p,t.value);save();update();}});
 window.addEventListener('online',async()=>{if(S.outbox.length){await flush();await refresh(true);render();}});
