@@ -238,14 +238,17 @@ const dayName=v=>v.slice(8)+'/'+v.slice(5,7);
 function fillDraft(){const d=S.draft;if(!d||hasData(d)||d.accounts.length>1)return;
  if(!(d.dateOk&&Date.now()-d.dateAt<6*36e5)){d.date=today();delete d.dateOk;delete d.early;}d.rate=S.cfg.rate;d.tipRate=S.cfg.tip;d.pre={};
  myMeters().forEach(m=>{const k=knownEnd(m.id);if(k){d.accounts[0].meters[m.id]=[{s:String(k.end),e:''}];d.pre[m.id]=String(k.end);}});}
-function startNote(id,x){const k=knownEnd(id);return k&&filled(x.s)&&num(x.s)!==num(k.end)&&num(x.e)!==num(k.end)?`<div class="note">آخر نهاية مسجّلة: ${L(k.end)} (${esc(k.who)})</div>`:'';}
+const endBefore=(id,ai,j)=>Math.max(0,...S.draft.accounts.slice(0,ai+1).flatMap((a,i)=>(a.meters[id]||[]).slice(0,i===ai?j:undefined)).filter(x=>filled(x.e)).map(x=>num(x.e)));
+function overlapText(){const by={};S.draft.accounts.forEach(a=>{for(const id in a.meters)a.meters[id].forEach(x=>{if(filled(x.s)&&filled(x.e)&&num(x.e)>num(x.s))(by[id]=by[id]||[]).push([num(x.s),num(x.e)]);});});
+ for(const id in by){let top=0;for(const[s,e]of by[id].sort((a,b)=>a[0]-b[0])){if(s<top){const m=S.cfg.meters.find(y=>y.id===id);return (m?m.name:id)+': في ليترات محسوبة مرتين (البداية '+fmt(s)+' أقل من نهاية '+fmt(top)+'). صلّح البداية أو احذف التسليم.';}top=Math.max(top,e);}}return '';}
+function startNote(id,x,before=0){const k=knownEnd(id);return k&&num(k.end)>=before&&filled(x.s)&&num(x.s)!==num(k.end)&&num(x.e)!==num(k.end)?`<div class="note">آخر نهاية مسجّلة: ${L(k.end)} (${esc(k.who)})</div>`:'';}
 /* passing a meter to a colleague and taking it back */
-function handRow(ai,m,x,j,rows){if(ai!==lastAcc()||j!==rows.length-1)return startNote(m.id,x);const k=knownEnd(m.id);
- if(filled(x.e))return startNote(m.id,x)+`<div class="mini">${btn('handOver','🔁 سلّمت هالعداد لزميلي','lnk',ai+'|'+m.id)}</div>`;
- if(k&&(!filled(x.s)||num(x.s)!==num(k.end)))return `<div class="note">آخر نهاية: ${L(k.end)} (${esc(k.who)}) ${btn('takeOver','📥 استلمته: خدها بداية','lnk',ai+'|'+m.id)}</div>`;return '';}
+function handRow(ai,m,x,j,rows){const before=endBefore(m.id,ai,j);if(ai!==lastAcc()||j!==rows.length-1)return startNote(m.id,x,before);const k=knownEnd(m.id);
+ if(filled(x.e))return startNote(m.id,x,before)+`<div class="mini">${btn('handOver','🔁 سلّمت هالعداد لزميلي','lnk',ai+'|'+m.id)}</div>`;
+ if(k&&num(k.end)>=before&&(!filled(x.s)||num(x.s)!==num(k.end)))return `<div class="note">آخر نهاية: ${L(k.end)} (${esc(k.who)}) ${btn('takeOver','📥 استلمته: خدها بداية','lnk',ai+'|'+m.id)}</div>`;return '';}
 function record(){const d=expand(S.draft);d.worker=S.auth.name;d.meterList=myMeters().filter(m=>d.accounts.some(a=>(a.meters[m.id]||[]).some(x=>filled(x.e))));
  d.accounts.forEach(a=>{for(const k in a.meters)if(!d.meterList.some(m=>m.id===k))delete a.meters[k];['coupons','buys'].forEach(k=>a[k]=a[k].filter(c=>num(c.count)));});['company','cards'].forEach(k=>d[k]=d[k].filter(c=>num(c.lbp)||num(c.usd)));return d;}
-const live=()=>compute(Object.assign(expand(S.draft),{meterList:myMeters()}));
+const live=()=>{const r=compute(Object.assign(expand(S.draft),{meterList:myMeters()})),o=overlapText();if(o)r.errors.push(o);return r;};
 const inp=(p,label,extra='')=>`<label class="f"><span>${label}</span><input inputmode="decimal" data-p="${p}" value="${esc(get(p))}" ${extra}></label>`;
 const txt=(p,label,extra='')=>`<label class="f"><span>${label}</span><input data-p="${p}" value="${esc(get(p))}" ${extra}></label>`;
 const sel=(p,label,opts,val)=>`<label class="f"><span>${label}</span><select data-p="${p}">${opts.map(o=>`<option value="${o[0]}" ${String(o[0])===String(val===undefined?get(p):val)?'selected':''}>${o[1]}</option>`).join('')}</select></label>`;
@@ -512,9 +515,9 @@ const A={
   if(!x||!filled(x.e))return say('اكتب قراءة النهاية أول');if(filled(x.s)&&num(x.e)<num(x.s))return say('النهاية أصغر من البداية');
   if(!await ask(`سلّمت ${m.name} على القراءة ${fmt(x.e)}؟`))return;const r=await api('handover',{meter:id,reading:x.e});if(!r.ok)return say(r.net?'ما في إنترنت، وما وصلت القراءة. جرّب بعد شوي.':r.error);
   S.last=r.last;(S.draft.handed=S.draft.handed||{})[id]=true;flash='انسلّم '+m.name+' على '+fmt(x.e)+' ✓ — زميلك بيكبس «تحديث» وبتطلع له بداية';},
- async takeOver(a){const[i,id]=a.split('|');await refresh(true);if(!S.draft)return;const k=knownEnd(id);if(!k)return;const m=S.draft.accounts[i].meters;m[id]=m[id]||[{s:'',e:''}];m[id][m[id].length-1].s=String(k.end);if(i==='0'&&m[id].length===1)(S.draft.pre=S.draft.pre||{})[id]=String(k.end);if(S.draft.handed)delete S.draft.handed[id];},
+ async takeOver(a){const[i,id]=a.split('|');await refresh(true);if(!S.draft)return;const k=knownEnd(id);if(!k)return;const m=S.draft.accounts[i].meters;m[id]=m[id]||[{s:'',e:''}];if(num(k.end)<endBefore(id,+i,m[id].length-1))return say('هاي قراءة أقدم من يلي كتبتها بورديتك، ما فيك تبلّش منها.');m[id][m[id].length-1].s=String(k.end);if(i==='0'&&m[id].length===1)(S.draft.pre=S.draft.pre||{})[id]=String(k.end);if(S.draft.handed)delete S.draft.handed[id];},
  async delHand(a){const[i,id]=a.split('|');if(await ask('حذف آخر تسليم؟'))S.draft.accounts[i].meters[id].pop();},
- async closeAcc(){await refresh(true);const d=S.draft;if(!d)return;if(!stale())return say('التسعيرة بعدها ما تغيّرت بالبرنامج. انطر الإدارة تغيّرها وارجع اكبس.');
+ async closeAcc(){await refresh(true);const d=S.draft;if(!d)return;if(overlapText())return say(overlapText());if(!stale())return say('التسعيرة بعدها ما تغيّرت بالبرنامج. انطر الإدارة تغيّرها وارجع اكبس.');
   const n=d.accounts.length,cur=d.accounts[n-1];
   const r=closingView();if(r.errors.length)return say('صلّح هالشي قبل:\n'+r.errors.join('\n'));
   if(!r.required&&!r.delivered)return say('ما في مبيع بهالحساب. اكبس «ما كنت بعت شي قبل التغيير».');
