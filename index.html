@@ -80,7 +80,9 @@ function discOf(p,ent,fuel){if(ent==='gs')ent='army';if(ent==='state')return 0;r
 function literPrice(p,fuel){return fuel==='gas'?(num(p.gas10)?(p.gr?Math.round(num(p.gas10)/GAS10_LITERS):num(p.gas10)/GAS10_LITERS):num(p.gas)):num(p.tank[fuel])/20;}
 function couponValue(p,c){const l=num(c.liters)*num(c.count);return R(l/20*(num(p.tank[c.fuel])-discOf(p,c.ent,c.fuel)));}
 function fullValue(p,c){return R(num(c.liters)*num(c.count)/20*num(p.tank[c.fuel]));}
-function buyExtra(p,c){const l=num(c.liters)*num(c.count);return R(l/20*num(p.extra[c.fuel]));}
+/* the purchase surcharge of army and general security; left empty it follows the darak one */
+function extraOf(p,ent,fuel){if((ent==='army'||ent==='gs')&&p.extraArmy&&filled(p.extraArmy[fuel]))return num(p.extraArmy[fuel]);if(ent==='state'&&p.extraState&&filled(p.extraState[fuel]))return num(p.extraState[fuel]);return num(p.extra[fuel]);}
+function buyExtra(p,c){const l=num(c.liters)*num(c.count);return R(l/20*extraOf(p,c.ent,c.fuel));}
 function buyValue(p,c){return couponValue(p,c)-buyExtra(p,c);}
 function tipValue(liters,rate){const l=num(liters);return l>0?Math.ceil(l/1000-1e-9)*num(rate):0;}
 function money(row,rate){return R(num(row.lbp)+num(row.usd)*num(rate));}
@@ -178,7 +180,7 @@ function companyMessages(date,tanks,sum,zeros){
  const b=['مبيع بنزين. '+plain(sum.benzine),'مبيع مازوت '+plain(sum.diesel),'مبيع غاز '+plain(sum.gas),'مبيع زيت '+dots(sum.oil),'مغسل عدد. '+plain(sum.cars),'فرق بونات '+dots(sum.buyExtra)].join('\n');
  return [a,b];}
 function priceDiffs(p,cfg){const d=[],q=cfg.prices,add=(n,a,b)=>{if(num(a)!==num(b))d.push(n+': عند العامل '+fmt(a)+' ، عندك '+fmt(b));};
- for(const f of ['b95','b98','diesel']){add('تنكة '+FUELS[f],p.tank[f],q.tank[f]);add('إضافي شراء '+FUELS[f],p.extra[f],q.extra[f]);add('خصم الدرك '+FUELS[f],p.disc.darak[f],q.disc.darak[f]);add('خصم الجيش '+FUELS[f],p.disc.army[f],q.disc.army[f]);}
+ for(const f of ['b95','b98','diesel']){add('تنكة '+FUELS[f],p.tank[f],q.tank[f]);add('إضافي شراء الدرك '+FUELS[f],p.extra[f],q.extra[f]);add('إضافي شراء الجيش '+FUELS[f],extraOf(p,'army',f),extraOf(q,'army',f));if(f!=='diesel')add('إضافي شراء أمن الدولة '+FUELS[f],extraOf(p,'state',f),extraOf(q,'state',f));add('خصم الدرك '+FUELS[f],p.disc.darak[f],q.disc.darak[f]);add('خصم الجيش '+FUELS[f],p.disc.army[f],q.disc.army[f]);}
  add('ليتر الغاز',Math.round(literPrice(p,'gas')),Math.round(literPrice(q,'gas')));return d;}
 function auditShift(sh,cfg){const w=[];(sh.accounts||[]).forEach((a,i)=>{const used=Object.values(a.meters||{}).some(r=>r.some(x=>filled(x.e)))||(a.coupons||[]).length||(a.buys||[]).length;if(!used)return;
    let d=priceDiffs(a.p,cfg);if(!d.length)return;
@@ -341,7 +343,7 @@ function closedCards(){const d=S.draft;if(d.accounts.length<2)return '';const re
  return card('حسابات مسكّرة',rec.accounts.slice(0,-1).map((a,i)=>{const r=accountView(rec,i),m=rec.meterList.flatMap(x=>((a.meters||{})[x.id]||[]).filter(h=>filled(h.e)).map(h=>`<div class="hist"><span>${esc(x.name)}: ${esc(h.s)} ← ${esc(h.e)}</span></div>`)).join('');
   return `<details class="item acc"><summary>✔ الحساب ${i+1} — تسكّر ${hm(a.at)} — <span class="${tone(r.diff)}">${r.status} ${L(r.diff)}</span></summary>${accTable(r,m)}</details>`;}).join('')+btn('reopenAcc','إلغاء آخر تسكير (إذا غلطت)','lnk red'));}
 function prices(ai){const p=S.draft.accounts[ai].p,dif=!samePrices(p);
- const t=[['تنكة بنزين 95',p.tank.b95],['تنكة مازوت',p.tank.diesel],['ليتر الغاز',Math.round(literPrice(p,'gas'))],['خصم الدرك بنزين',p.disc.darak.b95],['خصم الجيش / الأمن العام',p.disc.army.b95],['إضافي شراء بنزين',p.extra.b95],['خصم الدرك مازوت',p.disc.darak.diesel],['خصم الجيش مازوت',p.disc.army.diesel],['إضافي شراء مازوت',p.extra.diesel]];
+ const t=[['تنكة بنزين 95',p.tank.b95],['تنكة مازوت',p.tank.diesel],['ليتر الغاز',Math.round(literPrice(p,'gas'))],['خصم الدرك بنزين',p.disc.darak.b95],['خصم الجيش / الأمن العام',p.disc.army.b95],['إضافي شراء الدرك بنزين',p.extra.b95],['إضافي شراء الجيش / الأمن العام بنزين',extraOf(p,'army','b95')],['إضافي شراء أمن الدولة بنزين',extraOf(p,'state','b95')],['خصم الدرك مازوت',p.disc.darak.diesel],['خصم الجيش مازوت',p.disc.army.diesel],['إضافي شراء الدرك مازوت',p.extra.diesel],['إضافي شراء الجيش / الأمن العام مازوت',extraOf(p,'army','diesel')]];
  return `<details><summary>الأسعار المستعملة${S.draft.accounts.length>1?' بهالحساب':''}</summary><table>${t.map(x=>`<tr><td>${x[0]}</td><td>${L(x[1])}</td></tr>`).join('')}</table>${dif?btn('usePrices','خد الأسعار الحالية','wide',ai):''}</details>`;}
 function vMeters(){const d=S.draft,n=lastAcc();
  return priceAlert()+closedCards()+card(n?'الحساب '+(n+1)+' (الحالي)':'العدادات',meterCard(n)+prices(n))+closeBox()+fuelCard()+gasCard();}
@@ -437,7 +439,7 @@ function mDebts(){const holds=M.holds||[];const open=holds.reduce((n,h)=>n+h.par
 function mPrices(){const e='edit',p='edit.prices',c=S.edit;if(!c)return card('','<p class="hint">عم بحمّل…</p>');
  const b98=c.meters.some(m=>m.fuel==='b98');
  return card('الأسعار والخصومات',`<div class="row3">${inp(p+'.tank.b95','تنكة بنزين 95')}${inp(p+'.tank.diesel','تنكة مازوت')}${inp(p+'.gas10','سعر 10 كيلو غاز')}</div>
- <div class="row3">${inp(p+'.disc.darak.b95','خصم الدرك بنزين')}${inp(p+'.disc.army.b95','خصم الجيش/أ.العام بنزين')}${inp(p+'.extra.b95','إضافي شراء بنزين')}</div><div class="row3">${inp(p+'.disc.darak.diesel','خصم الدرك مازوت')}${inp(p+'.disc.army.diesel','خصم الجيش/أ.العام مازوت')}${inp(p+'.extra.diesel','إضافي شراء مازوت')}</div>
+ <div class="row3">${inp(p+'.disc.darak.b95','خصم الدرك بنزين')}${inp(p+'.disc.army.b95','خصم الجيش/أ.العام بنزين')}${inp(p+'.extra.b95','إضافي شراء الدرك بنزين')}</div><div class="row3">${inp(p+'.disc.darak.diesel','خصم الدرك مازوت')}${inp(p+'.disc.army.diesel','خصم الجيش/أ.العام مازوت')}${inp(p+'.extra.diesel','إضافي شراء الدرك مازوت')}</div><div class="row2">${inp(p+'.extraArmy.b95','إضافي شراء الجيش/أ.العام بنزين','placeholder="متل الدرك"')}${inp(p+'.extraArmy.diesel','إضافي شراء الجيش/أ.العام مازوت','placeholder="متل الدرك"')}</div><div class="row2">${inp(p+'.extraState.b95','إضافي شراء أمن الدولة بنزين','placeholder="متل الدرك"')}</div>
  ${b98?`<div class="row2">${inp(p+'.tank.b98','تنكة بنزين 98')}${inp(p+'.extra.b98','إضافي شراء 98')}</div><div class="row2">${inp(p+'.disc.darak.b98','خصم الدرك 98')}${inp(p+'.disc.army.b98','خصم الجيش 98')}</div>`:''}
  <div class="row2">${inp(e+'.rate','سعر صرف الدولار')}${inp(e+'.tip','إكرامية كل 1000 ليتر')}</div>
  <div class="row2">${txt('edit.phones.manager','واتساب المحاسب (مع رمز البلد 961)','inputmode="tel"')}${txt('edit.phones.boss','واتساب المدير','inputmode="tel"')}</div>
